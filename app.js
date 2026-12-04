@@ -2,9 +2,15 @@
 (() => {
   "use strict";
 
-  const CFG = Object.assign({ apiUrl: "", libraryName: "我的藏書庫", googleBooksApiKey: "" }, window.TSUNDOKU_CONFIG || {});
+  const CFG = Object.assign(
+    { apiUrl: "", libraryName: "我的藏書庫", tagline: "", googleBooksApiKey: "" },
+    window.TSUNDOKU_CONFIG || {}
+  );
   const DEMO = !CFG.apiUrl || new URLSearchParams(location.search).has("demo");
-  const LS = { key: "tsundoku_admin_key", me: "tsundoku_me", prefs: "tsundoku_scan_prefs" };
+  const LS = {
+    key: "tsundoku_admin_key", me: "tsundoku_me", prefs: "tsundoku_scan_prefs",
+    token: "tsundoku_id_token", signedIn: "tsundoku_signed_in", view: "tsundoku_view",
+  };
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -12,15 +18,26 @@
   const dlg = $("#modal");
 
   const state = {
-    info: { admin: false, loanDays: 30 },
+    info: { admin: false, loanDays: 30, user: null, auth: { mode: "none" } },
     books: [],
     booksLoaded: false,
+    booksError: "",
     q: "",
     filter: "all",
+    tag: "",
     sort: "new",
+    view: localStorage.getItem(LS.view) === "list" ? "list" : "grid",
     current: "",
     loansTab: "active",
     scanItems: [],
+    openBookId: null,
+  };
+  const googleMode = () => !!(state.info.auth && state.info.auth.mode === "google");
+  const splitList = (s) => String(s || "").split(/[,，、;；]/).map((x) => x.trim()).filter(Boolean);
+  const coll = new Intl.Collator("zh-Hant-TW-u-co-stroke");
+  const domainText = () => {
+    const d = (state.info.auth && state.info.auth.domains) || [];
+    return d.length ? ` ${d.map((x) => "@" + x).join("、")} ` : "";
   };
 
   // ───────────────────────── 後端呼叫 ─────────────────────────
@@ -50,6 +67,8 @@
     const body = { action, ...payload };
     const key = localStorage.getItem(LS.key);
     if (key) body.key = key;
+    const idToken = getIdToken();
+    if (idToken) body.idToken = idToken;
     let data;
     if (DEMO) {
       await ensureDemo();
@@ -72,7 +91,12 @@
         throw new Error("伺服器回應格式錯誤，請確認 Apps Script 已部署為「所有人」可存取");
       }
     }
-    if (data && data.error) throw new Error(data.error);
+    if (data && data.error) {
+      const err = new Error(data.error);
+      err.code = data.code || "";
+      if (/^AUTH_/.test(err.code)) handleAuthFailure();
+      throw err;
+    }
     return data;
   }
 
@@ -109,13 +133,14 @@
     const title = b.title || "（未命名）";
     const author = String(b.authors || "").split(/[、,]/)[0];
     const img = b.cover
-      ? `<img src="${esc(b.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`
+      ? `<img src="${esc(b.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" onload="if(this.naturalWidth<20)this.remove()">`
       : "";
     return `<div class="cover" style="--h:${hue(title)}"><div class="cover-ph"><span>${esc(title)}</span><small>${esc(author)}</small></div>${img}</div>`;
   }
 
   function statusOf(b) {
     if (b.loan) {
+      if (b.loan.mine) return { cls: "mine", text: b.loan.overdue ? "你借的・已逾期" : "你借的" };
       if (state.info.admin && b.loan.overdue) return { cls: "overdue", text: "逾期未還" };
       return { cls: "out", text: "借出中" };
     }
@@ -149,6 +174,7 @@
   dlg.addEventListener("close", () => {
     const fn = onModalClose;
     onModalClose = null;
+    state.openBookId = null;
     if (fn) fn();
     if (location.hash.startsWith("#/book/")) history.replaceState(null, "", "#/");
   });
@@ -156,17 +182,32 @@
     if (e.target === dlg || e.target.closest("[data-close]")) closeModal();
   });
 
+
   // ───────────────────────── 導覽 ─────────────────────────
 
+  function avatarHTML(u) {
+    const initial = esc(String(u.name || u.email || "?").trim().charAt(0).toUpperCase());
+    const img = u.picture ? `<img src="${esc(u.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : "";
+    return `<span class="avatar">${initial}${img}</span>`;
+  }
+
   function renderNav() {
-    const a = state.info.admin;
+    const { admin, user } = state.info;
     const cur = state.current;
     const link = (href, label, key) => `<a href="${href}" class="${cur === key ? "active" : ""}">${label}</a>`;
-    $("#nav").innerHTML =
-      link("#/", "書庫", "library") +
-      (a
-        ? link("#/add", "掃碼建檔", "add") + link("#/loans", "借閱管理", "loans") + `<button type="button" class="link" id="logout">登出</button>`
-        : link("#/login", "管理", "login"));
+    let html = link("#/", "書庫", "library");
+    if (user) html += link("#/mine", "我的借閱", "mine");
+    if (admin) html += link("#/add", "掃碼建檔", "add") + link("#/loans", "借閱管理", "loans");
+    if (user) {
+      html += `<button type="button" class="user-chip" id="logout" title="${esc(user.email)}">${avatarHTML(user)}<span>登出</span></button>`;
+    } else if (admin) {
+      html += `<button type="button" class="link" id="logout">登出</button>`;
+    } else if (googleMode()) {
+      html += `<a href="#/login" class="nav-cta">登入</a>`;
+    } else {
+      html += link("#/login", "管理", "login");
+    }
+    $("#nav").innerHTML = html;
     const lo = $("#logout");
     if (lo) lo.addEventListener("click", logout);
   }
@@ -178,6 +219,10 @@
       location.hash = "#/login";
       return;
     }
+    if (page === "mine" && !state.info.user) {
+      location.hash = "#/login";
+      return;
+    }
     if (page === "book") {
       if (state.current !== "library") showLibrary();
       openBook(Number(arg));
@@ -185,31 +230,53 @@
       if (dlg.open) closeModal();
       if (page === "add") showAdd();
       else if (page === "loans") showLoans();
+      else if (page === "mine") showMine();
       else if (page === "login") showLogin();
       else showLibrary();
+      window.scrollTo(0, 0);
     }
     renderNav();
   }
 
-  // ───────────────────────── 書庫 ─────────────────────────
+  // ───────────────────────── 書庫首頁 ─────────────────────────
 
   function showLibrary() {
     state.current = "library";
     view.innerHTML = `
       <section class="hero">
-        <h1>${esc(CFG.libraryName)}</h1>
-        <p class="muted" id="lib-sub">&nbsp;</p>
+        <div class="hero-text">
+          <p class="eyebrow">${DEMO ? "示範書庫" : "藏書庫"}</p>
+          <h1>${esc(CFG.libraryName)}</h1>
+          <p class="hero-sub">${esc(CFG.tagline || "看到想讀的書，登記一下就能借回去。")}</p>
+          <label class="hero-search">
+            <span class="search-icon" aria-hidden="true"></span>
+            <input id="q" type="search" placeholder="搜尋書名、作者、ISBN、標籤" value="${esc(state.q)}" enterkeyhint="search" autocomplete="off" aria-label="搜尋">
+          </label>
+          <div class="stats" id="stats"></div>
+        </div>
+        <div class="hero-art" id="hero-art" aria-hidden="true"></div>
       </section>
-      <div class="toolbar">
-        <input id="q" type="search" placeholder="搜尋書名、作者、ISBN、標籤" value="${esc(state.q)}" enterkeyhint="search" autocomplete="off">
-        <select id="sort" aria-label="排序">
-          <option value="new">最新加入</option>
-          <option value="title">依書名</option>
-          <option value="author">依作者</option>
-        </select>
-      </div>
-      <div class="chips" id="chips"></div>
-      <div id="grid" class="grid"></div>`;
+      <div id="home-rows"></div>
+      <section class="all-books" id="all-books">
+        <div class="section-head">
+          <h2 id="all-title">全部藏書</h2>
+          <div class="section-tools">
+            <select id="sort" aria-label="排序">
+              <option value="new">最新加入</option>
+              <option value="title">依書名</option>
+              <option value="author">依作者</option>
+              <option value="popular">最常被借</option>
+            </select>
+            <div class="seg" id="view-toggle" role="group" aria-label="顯示方式">
+              <button type="button" data-view="grid">書架</button>
+              <button type="button" data-view="list">清單</button>
+            </div>
+          </div>
+        </div>
+        <div class="chips" id="chips"></div>
+        <div class="tag-cloud" id="tags"></div>
+        <div id="grid" class="grid"></div>
+      </section>`;
     $("#q").addEventListener("input", (e) => {
       state.q = e.target.value;
       renderGrid();
@@ -219,6 +286,13 @@
       state.sort = e.target.value;
       renderGrid();
     });
+    $("#view-toggle").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-view]");
+      if (!b) return;
+      state.view = b.dataset.view;
+      localStorage.setItem(LS.view, state.view);
+      renderGrid();
+    });
     $("#chips").addEventListener("click", (e) => {
       const b = e.target.closest("[data-f]");
       if (b) {
@@ -226,9 +300,16 @@
         renderGrid();
       }
     });
-    if (state.booksLoaded) renderGrid();
+    $("#tags").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-tag]");
+      if (!b) return;
+      state.tag = state.tag === b.dataset.tag ? "" : b.dataset.tag;
+      renderGrid();
+    });
+    if (state.booksLoaded) renderAll();
     else {
-      $("#grid").innerHTML = Array.from({ length: 8 }, () => `<div class="card skeleton"><div class="cover"></div><div class="card-body"><div class="bar"></div><div class="bar short"></div></div></div>`).join("");
+      renderHero();
+      $("#grid").innerHTML = Array.from({ length: 10 }, () => `<div class="card skeleton"><div class="cover"></div><div class="card-body"><div class="bar"></div><div class="bar short"></div></div></div>`).join("");
       refreshBooks();
     }
   }
@@ -236,20 +317,91 @@
   async function refreshBooks() {
     try {
       await loadBooks();
+      state.booksError = "";
     } catch (e) {
-      const g = $("#grid");
-      if (g) g.innerHTML = `<p class="error">載入失敗：${esc(e.message)}</p>`;
+      state.booksError = /^(LOGIN_REQUIRED|AUTH_)/.test(e.code || "") ? "login" : e.message;
+    }
+    if (state.current === "library") renderAll();
+  }
+
+  function renderAll() {
+    renderHero();
+    renderGrid();
+  }
+
+  function renderHero() {
+    const stats = $("#stats");
+    if (!stats) return;
+    const books = state.books;
+    if (!state.booksLoaded) {
+      stats.innerHTML = "";
+      $("#hero-art").innerHTML = Array.from({ length: 3 }, (_, i) => `<div class="fan fan-${i}"><div class="cover" style="--h:${40 + i * 70}"></div></div>`).join("");
       return;
     }
-    if (state.current === "library") renderGrid();
+    const avail = books.filter((b) => !b.loan && b.lendable).length;
+    const authors = new Set(books.flatMap((b) => splitList(b.authors)));
+    const tags = new Set(books.flatMap((b) => splitList(b.tags)));
+    stats.innerHTML = [[books.length, "本藏書"], [avail, "本可借"], [authors.size, "位作者"], [tags.size, "個主題"]]
+      .map(([n, l]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("");
+    const withCover = books.filter((b) => b.cover);
+    const picks = (withCover.length >= 3 ? withCover : books).slice(0, 5);
+    $("#hero-art").innerHTML = picks.map((b, i) => `<a class="fan fan-${i}" href="#/book/${b.id}" tabindex="-1">${coverHTML(b)}</a>`).join("");
+  }
+
+  function renderRows() {
+    const box = $("#home-rows");
+    if (!box) return;
+    const browsing = !state.q.trim() && !state.tag && state.filter === "all";
+    if (!browsing || state.books.length < 6) {
+      box.innerHTML = "";
+      return;
+    }
+    const latest = state.books.slice(0, 12);
+    const popular = state.books
+      .filter((b) => b.borrow_count > 0)
+      .sort((a, b) => b.borrow_count - a.borrow_count)
+      .slice(0, 10);
+    box.innerHTML =
+      rowHTML("最新上架", "剛加入書庫的書", latest, false) +
+      (popular.length >= 3 ? rowHTML("熱門借閱", "大家最常借的書", popular, true) : "");
+  }
+
+  function rowHTML(title, sub, books, ranked) {
+    return `<section class="row-section">
+        <div class="section-head"><div><h2>${title}</h2><p class="muted small">${sub}</p></div></div>
+        <div class="h-scroll">${books.map((b, i) => miniCardHTML(b, ranked ? i + 1 : 0)).join("")}</div>
+      </section>`;
+  }
+
+  function miniCardHTML(b, rank) {
+    const st = statusOf(b);
+    const meta = rank ? `借過 ${b.borrow_count} 次` : esc(splitList(b.authors)[0] || "");
+    return `<a class="mini-card" href="#/book/${b.id}">
+        <div class="mini-cover">${rank ? `<span class="rank">${rank}</span>` : ""}${coverHTML(b)}</div>
+        <div class="mini-title">${esc(b.title)}</div>
+        <div class="mini-meta">${meta}${st.cls !== "ok" ? ` <span class="badge ${st.cls}">${st.text}</span>` : ""}</div>
+      </a>`;
   }
 
   function renderGrid() {
     const grid = $("#grid");
     if (!grid) return;
+    renderRows();
+    if (state.booksError === "login") {
+      grid.className = "";
+      grid.innerHTML = `<div class="signin-box"><h3>請先登入</h3><p class="muted">這個書庫限${domainText()}的同仁瀏覽，請用 Google 帳號登入。</p>${signInSlotHTML()}</div>`;
+      mountSignIn(grid);
+      return;
+    }
+    if (state.booksError) {
+      grid.className = "";
+      grid.innerHTML = `<p class="error">載入失敗：${esc(state.booksError)}</p>`;
+      return;
+    }
     const admin = state.info.admin;
     const terms = state.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const searched = state.books.filter((b) => {
+      if (state.tag && !splitList(b.tags).includes(state.tag)) return false;
       const hay = [b.title, b.subtitle, b.authors, b.publisher, b.isbn, b.tags, admin ? b.location : ""].join(" ").toLowerCase();
       return terms.every((t) => hay.includes(t));
     });
@@ -264,27 +416,66 @@
       .map(([k, [label, list]]) => `<button type="button" data-f="${k}" class="chip ${state.filter === k ? "active" : ""} ${k === "overdue" && list.length ? "warn" : ""}">${label} <span>${list.length}</span></button>`)
       .join("");
 
-    const total = state.books.length;
-    const out = state.books.filter((b) => b.loan).length;
-    $("#lib-sub").textContent = total ? `共 ${total} 本書・${out} 本借出中` : "";
+    const tagCounts = {};
+    state.books.forEach((b) => splitList(b.tags).forEach((t) => (tagCounts[t] = (tagCounts[t] || 0) + 1)));
+    const tagList = Object.entries(tagCounts).sort((a, b) => b[1] - a[1] || coll.compare(a[0], b[0])).slice(0, 30);
+    $("#tags").innerHTML = tagList
+      .map(([t, n]) => `<button type="button" class="tag ${state.tag === t ? "active" : ""}" data-tag="${esc(t)}">#${esc(t)} <span>${n}</span></button>`)
+      .join("");
+
+    $("#all-title").textContent = state.tag ? `#${state.tag}` : terms.length ? "搜尋結果" : "全部藏書";
+    document.querySelectorAll("#view-toggle button").forEach((b) => b.classList.toggle("active", b.dataset.view === state.view));
+    const hasCounts = state.books.some((b) => b.borrow_count !== undefined);
+    $("#sort").querySelector('[value="popular"]').hidden = !hasCounts;
 
     const list = groups[state.filter][1].slice();
-    const coll = new Intl.Collator("zh-Hant-TW-u-co-stroke");
     if (state.sort === "title") list.sort((a, b) => coll.compare(a.title, b.title));
-    else if (state.sort === "author") list.sort((a, b) => coll.compare(a.authors || "￿", b.authors || "￿"));
+    else if (state.sort === "author") list.sort((a, b) => coll.compare(a.authors || "\uffff", b.authors || "\uffff"));
+    else if (state.sort === "popular") list.sort((a, b) => (b.borrow_count || 0) - (a.borrow_count || 0));
 
     if (!list.length) {
       let msg = "沒有符合的書。";
-      if (!total) msg = admin ? `書庫還是空的，到 <a href="#/add">掃碼建檔</a> 開始加書吧！` : "書庫還是空的。";
+      if (!state.books.length) msg = admin ? `書庫還是空的，到 <a href="#/add">掃碼建檔</a> 開始加書吧！` : "書庫還是空的。";
+      else if (state.tag || terms.length) msg += ` <button type="button" class="link" id="clear-filters">清除篩選</button>`;
+      grid.className = "grid";
       grid.innerHTML = `<p class="empty">${msg}</p>`;
+      const c = $("#clear-filters");
+      if (c) c.addEventListener("click", () => {
+        state.q = "";
+        state.tag = "";
+        state.filter = "all";
+        $("#q").value = "";
+        renderGrid();
+      });
       return;
     }
-    grid.innerHTML = list
-      .map((b) => {
-        const st = statusOf(b);
-        return `<a class="card" href="#/book/${b.id}">${coverHTML(b)}<div class="card-body"><div class="card-title">${esc(b.title)}</div><div class="card-author">${esc(b.authors || "")}</div><span class="badge ${st.cls}">${st.text}</span></div></a>`;
-      })
-      .join("");
+    if (state.view === "list") {
+      grid.className = "book-list";
+      grid.innerHTML = list.map(listRowHTML).join("");
+    } else {
+      grid.className = "grid";
+      grid.innerHTML = list.map(cardHTML).join("");
+    }
+  }
+
+  function cardHTML(b) {
+    const st = statusOf(b);
+    return `<a class="card" href="#/book/${b.id}">${coverHTML(b)}<div class="card-body"><div class="card-title">${esc(b.title)}</div><div class="card-author">${esc(b.authors || "")}</div><span class="badge ${st.cls}">${st.text}</span></div></a>`;
+  }
+
+  function listRowHTML(b) {
+    const st = statusOf(b);
+    const meta = [b.authors, b.publisher, String(b.published || "").slice(0, 4)].filter(Boolean).join("・");
+    const tags = splitList(b.tags);
+    return `<a class="list-row" href="#/book/${b.id}">
+        <div class="thumb">${coverHTML(b)}</div>
+        <div class="list-main">
+          <div class="list-title">${esc(b.title)}</div>
+          <div class="muted small">${esc(meta)}</div>
+          ${tags.length ? `<div class="list-tags">${tags.map((t) => `<span>#${esc(t)}</span>`).join("")}</div>` : ""}
+        </div>
+        <span class="badge ${st.cls}">${st.text}</span>
+      </a>`;
   }
 
   // ───────────────────────── 單本書 ─────────────────────────
@@ -292,6 +483,7 @@
   let openSeq = 0;
   async function openBook(id) {
     const seq = ++openSeq;
+    state.openBookId = id;
     const cached = state.books.find((b) => b.id === id);
     openModal(cached ? bookHTML(cached, null, true) : `<p class="muted pad">載入中…</p>`, { wide: true });
     try {
@@ -300,37 +492,83 @@
       renderBook(r.book, r.loans || []);
     } catch (e) {
       if (seq !== openSeq) return;
+      if (/^(LOGIN_REQUIRED|AUTH_)/.test(e.code || "")) {
+        openModal(`<button type="button" class="modal-x" data-close aria-label="關閉">×</button><div class="signin-box"><h3>請先登入</h3><p class="muted">請用${domainText()}的 Google 帳號登入。</p>${signInSlotHTML()}</div>`);
+        mountSignIn($("#modal-body"));
+        return;
+      }
       openModal(`<p class="error pad">${esc(e.message)}</p><div class="form-actions"><button type="button" data-close>關閉</button></div>`);
     }
   }
+
+  const cssUrl = (u) => esc(String(u).replace(/["'\\()\s]/g, (c) => encodeURIComponent(c)));
 
   function bookHTML(b, loans, loading) {
     const admin = state.info.admin;
     const st = statusOf(b);
     const rows = [
-      ["作者", b.authors], ["出版社", b.publisher], ["出版日期", b.published], ["頁數", b.pages],
-      ["ISBN", b.isbn], ["語言", b.language], ["標籤", b.tags],
+      ["出版社", b.publisher], ["出版日期", b.published], ["頁數", b.pages],
+      ["ISBN", b.isbn], ["語言", b.language],
     ];
+    if (b.borrow_count) rows.push(["借閱次數", `${b.borrow_count} 次`]);
     if (admin) rows.push(["擺放位置", b.location], ["備註", b.notes]);
-    const meta = rows.filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
+    const meta = rows.filter(([, v]) => v).map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("");
+    const tags = splitList(b.tags);
+    const heroStyle = b.cover ? `--cover:url(&quot;${cssUrl(b.cover)}&quot;)` : `--h:${hue(b.title || "")}`;
+    const desc = b.description || "";
     return `
       <button type="button" class="modal-x" data-close aria-label="關閉">×</button>
-      <div class="detail">
-        <div class="detail-cover">${coverHTML(b)}</div>
-        <div class="detail-info">
-          <h2>${esc(b.title)}</h2>
-          ${b.subtitle ? `<p class="subtitle">${esc(b.subtitle)}</p>` : ""}
-          <span class="badge ${st.cls}">${st.text}</span>
-          <dl class="meta">${meta}</dl>
+      <div class="detail-hero ${b.cover ? "has-cover" : ""}" style="${heroStyle}">
+        <div class="detail">
+          <div class="detail-cover">${coverHTML(b)}</div>
+          <div class="detail-info">
+            <h2>${esc(b.title)}</h2>
+            ${b.subtitle ? `<p class="subtitle">${esc(b.subtitle)}</p>` : ""}
+            ${b.authors ? `<p class="detail-author">${esc(b.authors)}</p>` : ""}
+            <div class="detail-tags"><span class="badge ${st.cls}">${st.text}</span>${tags.map((t) => `<button type="button" class="tag" data-tag="${esc(t)}">#${esc(t)}</button>`).join("")}</div>
+          </div>
         </div>
       </div>
-      ${b.description ? `<details class="desc"><summary>內容簡介</summary><p>${esc(b.description)}</p></details>` : ""}
+      ${meta ? `<dl class="meta-grid">${meta}</dl>` : ""}
+      ${desc ? `<details class="desc" ${desc.length < 280 ? "open" : ""}><summary>內容簡介</summary><p>${esc(desc)}</p></details>` : ""}
       <div class="loan-box" id="loan-box">${loading ? `<p class="muted">載入中…</p>` : loanBoxHTML(b)}</div>
-      ${admin && !loading ? adminBoxHTML(b, loans) : ""}`;
+      ${admin && !loading ? adminBoxHTML(b, loans) : ""}
+      ${relatedHTML(b)}`;
+  }
+
+  function relatedHTML(b) {
+    const authors = splitList(b.authors);
+    const tags = splitList(b.tags);
+    const scored = state.books
+      .filter((x) => x.id !== b.id)
+      .map((x) => {
+        let s = 0;
+        splitList(x.authors).forEach((a) => { if (authors.includes(a)) s += 3; });
+        splitList(x.tags).forEach((t) => { if (tags.includes(t)) s += 1; });
+        return [s, x];
+      })
+      .filter(([s]) => s > 0)
+      .sort((p, q) => q[0] - p[0])
+      .slice(0, 10)
+      .map(([, x]) => x);
+    if (!scored.length) return "";
+    return `<section class="related"><h3>你可能也會喜歡</h3><div class="h-scroll compact">${scored.map((x) => miniCardHTML(x, 0)).join("")}</div></section>`;
+  }
+
+  function borrowFormHTML(fields, title, note = "") {
+    return `<form class="borrow-form" id="borrow-form">
+        <h3>${title}</h3>${note}
+        <div class="form-grid">${fields}
+          <label>預計歸還日<input name="due_date" type="date" min="${today()}" max="${isoDate(365)}" value="${isoDate(state.info.loanDays || 30)}"></label>
+          <label>備註<input name="note" maxlength="200" placeholder="選填"></label>
+        </div>
+        <button type="submit" class="primary">確認借閱</button>
+      </form>`;
   }
 
   function loanBoxHTML(b) {
-    const admin = state.info.admin;
+    const { admin, user } = state.info;
+    const g = googleMode();
     if (b.loan) {
       const l = b.loan;
       if (admin) {
@@ -344,23 +582,38 @@
             <button type="button" data-act="extend" data-id="${l.id}" data-due="${esc(l.due_date)}">延後 14 天</button>
           </div>`;
       }
-      return `<p class="notice">這本書目前借出中，預計 <b>${esc(b.loan.due_date)}</b> 歸還。</p>`;
+      if (l.mine) {
+        const selfReturn = !state.info.auth || state.info.auth.selfReturn !== false;
+        return `<div class="loan-current mine ${l.overdue ? "overdue" : ""}">
+            <div><strong>這本書在你手上</strong></div>
+            <div class="muted">${esc(l.borrowed_at)} 借出・請在 <b>${esc(l.due_date)}</b> 前歸還${l.overdue ? `<b class="warn-text">（已逾期）</b>` : ""}</div>
+          </div>
+          ${selfReturn ? `<div class="row"><button type="button" class="primary" data-act="return-mine" data-id="${l.id}">我已歸還</button></div>` : `<p class="muted small">還書時請把書交給管理員登記。</p>`}`;
+      }
+      return `<p class="notice">這本書目前借出中，預計 <b>${esc(l.due_date)}</b> 歸還。</p>`;
     }
     if (!b.lendable) return `<p class="notice">這本書不開放外借。</p>`;
-    let me = {};
-    if (!admin) {
-      try { me = JSON.parse(localStorage.getItem(LS.me)) || {}; } catch { me = {}; }
+    if (g && !user && !admin) {
+      return `<div class="signin-box"><h3>想借這本書？</h3><p class="muted">請先用${domainText()}的 Google 帳號登入，登入後就能直接借閱。</p>${signInSlotHTML()}</div>`;
     }
-    return `<form class="borrow-form" id="borrow-form">
-        <h3>${admin ? "登記借出" : "我想借這本書"}</h3>
-        <div class="form-grid">
-          <label>${admin ? "借閱人" : "你的名字"} *<input name="borrower" required maxlength="50" autocomplete="name" value="${esc(me.borrower || "")}"></label>
-          <label>聯絡方式<input name="contact" maxlength="100" placeholder="電話、LINE ID 或 Email" value="${esc(me.contact || "")}"></label>
-          <label>預計歸還日<input name="due_date" type="date" min="${today()}" max="${isoDate(365)}" value="${isoDate(state.info.loanDays || 30)}"></label>
-          <label>備註<input name="note" maxlength="200" placeholder="選填"></label>
-        </div>
-        <button type="submit" class="primary">確認借閱</button>
-      </form>`;
+    if (g && !admin) {
+      return borrowFormHTML("", "借這本書", `<p class="muted small">借閱人：<b>${esc(user.name)}</b>（${esc(user.email)}）</p>`);
+    }
+    if (admin) {
+      const self = g && user;
+      return borrowFormHTML(
+        `<label>借閱人${self ? "" : " *"}<input name="borrower" maxlength="50" ${self ? `placeholder="留空＝借給自己（${esc(user.name)}）"` : "required"}></label>
+         <label>聯絡方式<input name="contact" maxlength="100" placeholder="Email 或電話"></label>`,
+        "登記借出"
+      );
+    }
+    let me = {};
+    try { me = JSON.parse(localStorage.getItem(LS.me)) || {}; } catch { me = {}; }
+    return borrowFormHTML(
+      `<label>你的名字 *<input name="borrower" required maxlength="50" autocomplete="name" value="${esc(me.borrower || "")}"></label>
+       <label>聯絡方式<input name="contact" maxlength="100" placeholder="電話、LINE ID 或 Email" value="${esc(me.contact || "")}"></label>`,
+      "我想借這本書"
+    );
   }
 
   function adminBoxHTML(b, loans) {
@@ -380,6 +633,7 @@
 
   function renderBook(b, loans) {
     const body = openModal(bookHTML(b, loans, false), { wide: true });
+    mountSignIn(body);
     const form = $("#borrow-form", body);
     if (form) {
       form.addEventListener("submit", async (e) => {
@@ -390,16 +644,18 @@
         btn.textContent = "登記中…";
         try {
           const r = await call("borrow", { id: b.id, ...fd });
-          if (!state.info.admin) localStorage.setItem(LS.me, JSON.stringify({ borrower: fd.borrower, contact: fd.contact }));
+          if (!googleMode() && !state.info.admin) {
+            localStorage.setItem(LS.me, JSON.stringify({ borrower: fd.borrower, contact: fd.contact }));
+          }
           await loadBooks().catch(() => {});
-          renderGrid();
+          renderAll();
           if (state.info.admin) {
             toast("已登記借出");
             openBook(b.id);
           } else {
             const badge = $(".detail-info .badge", body);
             if (badge) { badge.className = "badge out"; badge.textContent = "借出中"; }
-            $("#loan-box", body).innerHTML = `<div class="success-box"><div class="big-check">✓</div><p><b>借閱登記完成！</b></p><p>請在 <b>${esc(r.loan.due_date)}</b> 前歸還《${esc(b.title)}》。</p></div>`;
+            $("#loan-box", body).innerHTML = `<div class="success-box"><div class="big-check">✓</div><p><b>借閱登記完成！</b></p><p>請在 <b>${esc(r.loan.due_date)}</b> 前歸還《${esc(b.title)}》。</p>${state.info.user ? `<p class="small"><a href="#/mine">查看我的借閱</a></p>` : ""}</div>`;
           }
         } catch (err) {
           toast(err.message, "error");
@@ -409,6 +665,19 @@
       });
     }
     body.onclick = async (e) => {
+      const tagBtn = e.target.closest("[data-tag]");
+      if (tagBtn) {
+        state.tag = tagBtn.dataset.tag;
+        state.q = "";
+        state.filter = "all";
+        closeModal();
+        if (state.current === "library") {
+          $("#q").value = "";
+          renderGrid();
+          $("#all-books").scrollIntoView({ behavior: "smooth" });
+        }
+        return;
+      }
       const btn = e.target.closest("[data-act]");
       if (!btn) return;
       const act = btn.dataset.act;
@@ -420,15 +689,15 @@
           await call("remove", { id: b.id });
           state.books = state.books.filter((x) => x.id !== b.id);
           closeModal();
-          renderGrid();
+          renderAll();
           toast("已刪除");
         });
-      } else if (act === "return") {
+      } else if (act === "return" || act === "return-mine") {
         await withBusy(btn, async () => {
-          await call("returnLoan", { id: Number(btn.dataset.id) });
-          toast("已登記歸還");
+          await call(act === "return" ? "returnLoan" : "returnMine", { id: Number(btn.dataset.id) });
+          toast("已登記歸還，謝謝！");
           await loadBooks().catch(() => {});
-          renderGrid();
+          renderAll();
           openBook(b.id);
         });
       } else if (act === "extend") {
@@ -437,7 +706,7 @@
           await call("updateLoan", { id: Number(btn.dataset.id), due_date: isoDate(14, base) });
           toast("已延後 14 天");
           await loadBooks().catch(() => {});
-          renderGrid();
+          renderAll();
           openBook(b.id);
         });
       }
@@ -539,7 +808,7 @@
         const i = state.books.findIndex((x) => x.id === r.book.id);
         if (i >= 0) state.books[i] = { ...state.books[i], ...r.book };
         else state.books.unshift(r.book);
-        renderGrid();
+        if (state.current === "library") renderAll();
         toast(editing ? "已儲存" : `已加入《${r.book.title}》`);
         if (onSaved) onSaved(r.book);
         else closeModal();
@@ -1097,25 +1366,229 @@
     });
   }
 
-  // ───────────────────────── 登入 ─────────────────────────
+
+  // ───────────────────────── Google 登入 ─────────────────────────
+
+  function decodeJwt(t) {
+    try {
+      const p = String(t).split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+      return JSON.parse(decodeURIComponent(escape(atob(p + "===".slice((p.length + 3) % 4)))));
+    } catch {
+      return {};
+    }
+  }
+  function getIdToken() {
+    try {
+      const t = JSON.parse(localStorage.getItem(LS.token));
+      if (t && t.exp * 1000 > Date.now() + 30000) return t.token;
+    } catch { /* ignore */ }
+    return null;
+  }
+  function setIdToken(token) {
+    localStorage.setItem(LS.token, JSON.stringify({ token, exp: decodeJwt(token).exp || 0 }));
+    localStorage.setItem(LS.signedIn, "1");
+  }
+  function clearIdToken() {
+    localStorage.removeItem(LS.token);
+  }
+  function handleAuthFailure() {
+    clearIdToken();
+    if (state.info.user) {
+      state.info.user = null;
+      state.info.admin = false;
+      renderNav();
+    }
+  }
+
+  let gisPromise = null;
+  function loadGis() {
+    if (!gisPromise) {
+      gisPromise = loadScript("https://accounts.google.com/gsi/client").then(() => {
+        const a = state.info.auth;
+        const opts = {
+          client_id: a.clientId,
+          callback: (r) => onCredential(r.credential),
+          auto_select: true,
+          cancel_on_tap_outside: true,
+          use_fedcm_for_prompt: true,
+          itp_support: true,
+        };
+        if (a.domains && a.domains.length === 1) opts.hd = a.domains[0];
+        window.google.accounts.id.initialize(opts);
+      });
+      gisPromise.catch(() => (gisPromise = null));
+    }
+    return gisPromise;
+  }
+
+  const signInSlotHTML = () => `<div class="gsi-slot"></div>`;
+
+  async function mountSignIn(root) {
+    if (!googleMode()) return;
+    const slots = [...(root || document).querySelectorAll(".gsi-slot:not([data-mounted])")];
+    if (!slots.length) return;
+    slots.forEach((s) => (s.dataset.mounted = "1"));
+    if (DEMO) {
+      const d = window.TsundokuDemo.domain;
+      slots.forEach((s) => {
+        s.innerHTML = `<form class="demo-login">
+            <input name="email" type="email" required value="wang@${d}" aria-label="示範 Email">
+            <input name="name" value="王小明" aria-label="示範名字">
+            <button type="submit" class="primary">示範登入</button>
+          </form>
+          <p class="muted small">示範模式不會連到 Google。可以試 admin@${d}（管理員），或 someone@gmail.com（不是機關帳號，會被擋下）。</p>`;
+        s.querySelector("form").addEventListener("submit", (e) => {
+          e.preventDefault();
+          onCredential(window.TsundokuDemo.makeToken(e.target.email.value, e.target.name.value));
+        });
+      });
+      return;
+    }
+    try {
+      await loadGis();
+      slots.forEach((s) =>
+        window.google.accounts.id.renderButton(s, {
+          type: "standard", theme: "outline", size: "large", text: "signin_with",
+          shape: "pill", locale: "zh-TW", logo_alignment: "left",
+        })
+      );
+    } catch {
+      slots.forEach((s) => (s.innerHTML = `<p class="error small">無法載入 Google 登入，請檢查網路後重新整理。</p>`));
+    }
+  }
+
+  async function onCredential(credential) {
+    setIdToken(credential);
+    await refreshInfo();
+    if (!state.info.user) return;
+    toast(`歡迎，${state.info.user.name}`);
+    if (state.current === "login") location.hash = "#/";
+    else if (dlg.open && state.openBookId) openBook(state.openBookId);
+  }
+
+  async function refreshInfo() {
+    try {
+      const info = await call("info");
+      state.info = { ...state.info, ...info };
+    } catch (e) {
+      toast(e.message, "error");
+      return;
+    }
+    if (state.info.authError) {
+      toast(state.info.authError, "error");
+      clearIdToken();
+      state.info.user = null;
+    }
+    state.booksLoaded = false;
+    renderNav();
+    if (state.current === "library") refreshBooks();
+  }
+
+  function logout() {
+    clearIdToken();
+    localStorage.removeItem(LS.signedIn);
+    localStorage.removeItem(LS.key);
+    if (window.google && window.google.accounts && window.google.accounts.id) window.google.accounts.id.disableAutoSelect();
+    state.info.admin = false;
+    state.info.user = null;
+    state.booksLoaded = false;
+    state.scanItems = [];
+    stopCamera();
+    toast("已登出");
+    if (location.hash === "#/" || location.hash === "") router();
+    else location.hash = "#/";
+  }
+
+  // ───────────────────────── 我的借閱 ─────────────────────────
+
+  let mineCache = [];
+  let mineSelfReturn = true;
+
+  function showMine() {
+    state.current = "mine";
+    const u = state.info.user;
+    view.innerHTML = `
+      <section class="page-head mine-head">${avatarHTML(u)}<div><h1>我的借閱</h1><p class="muted">${esc(u.name)}・${esc(u.email)}</p></div></section>
+      <div id="mine"><p class="muted">載入中…</p></div>`;
+    $("#mine").addEventListener("click", onMineClick);
+    renderMine();
+  }
+
+  async function renderMine() {
+    const box = $("#mine");
+    let r;
+    try {
+      r = await call("myLoans");
+    } catch (e) {
+      box.innerHTML = `<p class="error">${esc(e.message)}</p>`;
+      return;
+    }
+    if (state.current !== "mine") return;
+    mineCache = r.loans;
+    mineSelfReturn = r.selfReturn !== false;
+    const active = r.loans.filter((l) => !l.returned_at);
+    const past = r.loans.filter((l) => l.returned_at);
+    const card = (l) => `<div class="loan-row ${l.overdue ? "overdue" : ""}" data-id="${l.id}">
+        <div class="thumb">${coverHTML({ title: l.book_title, cover: l.cover, authors: l.authors })}</div>
+        <div class="loan-info">
+          <div class="loan-title">${l.book_exists ? `<a href="#/book/${l.book_id}">${esc(l.book_title)}</a>` : esc(l.book_title)}</div>
+          <div class="muted small">${esc(l.borrowed_at)} 借出・${l.returned_at ? `${esc(l.returned_at)} 歸還` : `應還 ${esc(l.due_date)}`}</div>
+          <div class="row small-buttons">${l.returned_at
+            ? `<span class="badge ok">已歸還</span>`
+            : `${l.overdue ? `<span class="badge overdue">逾期</span>` : `<span class="badge out">借閱中</span>`}${mineSelfReturn ? `<button type="button" class="primary" data-act="return-mine">我已歸還</button>` : ""}`}
+          </div>
+        </div>
+      </div>`;
+    box.innerHTML = `
+      <h2 class="section-title">借閱中 <span class="muted">${active.length} 本</span></h2>
+      ${active.length ? `<div class="loans">${active.map(card).join("")}</div>` : `<p class="empty">目前沒有借書，<a href="#/">去書庫逛逛</a>吧！</p>`}
+      ${!mineSelfReturn && active.length ? `<p class="muted small">還書時請把書交給管理員登記。</p>` : ""}
+      ${past.length ? `<h2 class="section-title">借閱紀錄 <span class="muted">${past.length} 筆</span></h2><div class="loans">${past.map(card).join("")}</div>` : ""}`;
+  }
+
+  async function onMineClick(e) {
+    const btn = e.target.closest("[data-act=return-mine]");
+    if (!btn) return;
+    const id = Number(btn.closest("[data-id]").dataset.id);
+    const loan = mineCache.find((l) => l.id === id);
+    await withBusy(btn, async () => {
+      await call("returnMine", { id });
+      toast(`已歸還《${loan ? loan.book_title : ""}》，謝謝！`);
+      state.booksLoaded = false;
+      await renderMine();
+    });
+  }
+
+  // ───────────────────────── 登入頁 ─────────────────────────
 
   function showLogin() {
     state.current = "login";
-    if (state.info.admin) {
+    const g = googleMode();
+    if (state.info.user || (!g && state.info.admin)) {
       location.hash = "#/";
       return;
     }
-    view.innerHTML = `
-      <section class="narrow">
-        <h1>管理員登入</h1>
-        <p class="muted">輸入管理密碼後就能建檔與管理借閱，這台裝置會記住登入狀態。${DEMO ? "<br>示範模式的密碼是 <b>demo</b>。" : ""}</p>
-        <form id="login-form" class="login-form">
-          <input type="password" name="pw" required autocomplete="current-password" placeholder="管理密碼">
-          <button type="submit" class="primary">登入</button>
-        </form>
-      </section>`;
+    const pwForm = `<form id="login-form" class="login-form">
+        <input type="password" name="pw" required autocomplete="current-password" placeholder="管理密碼">
+        <button type="submit" class="${g ? "" : "primary"}">登入</button>
+      </form>`;
+    const demoHint = DEMO ? "示範模式的密碼是 <b>demo</b>。" : "";
+    view.innerHTML = g
+      ? `<section class="narrow login-card">
+          <div class="login-icon" aria-hidden="true">積</div>
+          <h1>登入${esc(CFG.libraryName)}</h1>
+          <p class="muted">用${domainText()}的 Google 帳號登入，就能借書、還書，並查看自己的借閱紀錄。</p>
+          ${signInSlotHTML()}
+          <details class="pw-login"><summary>管理員密碼登入</summary><p class="muted small">${demoHint || "用 Apps Script 指令碼屬性中的 ADMIN_PASSWORD 登入。"}</p>${pwForm}</details>
+        </section>`
+      : `<section class="narrow">
+          <h1>管理員登入</h1>
+          <p class="muted">輸入管理密碼後就能建檔與管理借閱，這台裝置會記住登入狀態。${demoHint ? "<br>" + demoHint : ""}</p>
+          ${pwForm}
+        </section>`;
+    mountSignIn(view);
     const form = $("#login-form");
-    form.pw.focus();
+    if (!g) form.pw.focus();
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const btn = form.querySelector("button");
@@ -1125,7 +1598,7 @@
         localStorage.setItem(LS.key, form.pw.value);
         state.info.admin = true;
         state.booksLoaded = false;
-        toast("已登入");
+        toast("已用管理密碼登入");
         location.hash = "#/add";
       } catch (err) {
         toast(err.message, "error");
@@ -1133,17 +1606,6 @@
         form.pw.select();
       }
     });
-  }
-
-  function logout() {
-    localStorage.removeItem(LS.key);
-    state.info.admin = false;
-    state.booksLoaded = false;
-    state.scanItems = [];
-    stopCamera();
-    toast("已登出");
-    if (location.hash === "#/" || location.hash === "") router();
-    else location.hash = "#/";
   }
 
   // ───────────────────────── 啟動 ─────────────────────────
@@ -1158,17 +1620,22 @@
       $("#demo-reset").addEventListener("click", async () => {
         if (!confirm("清除示範資料並重新開始？")) return;
         await ensureDemo();
-        localStorage.removeItem(LS.key);
+        [LS.key, LS.token, LS.signedIn].forEach((k) => localStorage.removeItem(k));
         window.TsundokuDemo.reset();
       });
     }
     try {
       const info = await call("info");
       state.info = { ...state.info, ...info };
+      if (info.authError) clearIdToken();
       if (!info.admin && localStorage.getItem(LS.key)) localStorage.removeItem(LS.key);
     } catch (e) {
       view.innerHTML = `<section class="narrow"><h1>無法連線</h1><p class="error">${esc(e.message)}</p><p class="muted">請確認 config.js 中的 apiUrl 是否正確，以及 Apps Script 是否已部署。</p></section>`;
       return;
+    }
+    // 之前登入過、憑證過期了：在背景試著自動重新登入
+    if (googleMode() && !DEMO && !state.info.user && localStorage.getItem(LS.signedIn)) {
+      loadGis().then(() => window.google.accounts.id.prompt()).catch(() => {});
     }
     window.addEventListener("hashchange", router);
     router();

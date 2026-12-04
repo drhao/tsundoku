@@ -7,11 +7,35 @@
   "use strict";
   const STORE = "tsundoku_demo_v1";
   const DEMO_PASSWORD = "demo";
+  const DEMO_CLIENT_ID = "demo-client-id";
+  const DEMO_DOMAIN = "example.gov.tw";
+
+  // 假的 Google 登入憑證：格式跟真的 ID token 一樣是三段，中間是 base64url 的 JSON
+  const b64url = (str) => btoa(unescape(encodeURIComponent(str))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const unb64url = (str) => decodeURIComponent(escape(atob(str.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((str.length + 3) % 4))));
+  function makeToken(email, name) {
+    email = String(email).trim().toLowerCase();
+    const payload = {
+      iss: "accounts.google.com", aud: DEMO_CLIENT_ID, email, email_verified: "true",
+      name: name || email.split("@")[0], exp: Math.floor(Date.now() / 1000) + 3600,
+    };
+    if (email.endsWith("@" + DEMO_DOMAIN)) payload.hd = DEMO_DOMAIN; // 只有「機關帳號」才有 hd
+    return "demo." + b64url(JSON.stringify(payload)) + ".sig";
+  }
   let db = null;
 
   const load = () => {
     try { db = JSON.parse(localStorage.getItem(STORE)); } catch { db = null; }
     if (!db || !db.sheets) db = { sheets: {}, order: [], props: { ADMIN_PASSWORD: DEMO_PASSWORD } };
+    // 示範模式預設開啟「Google 帳號登入」，用假的網域與管理員帳號模擬
+    if (!db.props.DEMO_AUTH_INIT) {
+      Object.assign(db.props, {
+        DEMO_AUTH_INIT: "1",
+        GOOGLE_CLIENT_ID: DEMO_CLIENT_ID,
+        ALLOWED_DOMAIN: DEMO_DOMAIN,
+        ADMIN_EMAILS: "admin@" + DEMO_DOMAIN,
+      });
+    }
   };
   const save = () => localStorage.setItem(STORE, JSON.stringify(db));
   // 試算表會把開頭的 ' 當成「純文字」記號，讀取時不會出現
@@ -93,6 +117,34 @@
           .replace("HH", p.hour).replace("mm", p.minute);
       },
     };
+    window.Utilities.DigestAlgorithm = { SHA_256: "SHA_256" };
+    window.Utilities.computeDigest = (alg, text) => {
+      let h = 2166136261; // 示範用的簡單雜湊（真的 Apps Script 用 SHA-256）
+      for (const ch of String(text)) h = Math.imul(h ^ ch.codePointAt(0), 16777619) >>> 0;
+      return [h & 255, (h >> 8) & 255, (h >> 16) & 255, h >>> 24];
+    };
+    window.Utilities.base64EncodeWebSafe = (bytes) => btoa(String.fromCharCode(...bytes.map((b) => b & 255)));
+    const memCache = {};
+    window.CacheService = {
+      getScriptCache: () => ({
+        get: (k) => (memCache[k] && memCache[k].until > Date.now() ? memCache[k].v : null),
+        put: (k, v, ttl) => { memCache[k] = { v, until: Date.now() + ttl * 1000 }; },
+      }),
+    };
+    window.UrlFetchApp = {
+      fetch(url) {
+        const m = /id_token=([^&]+)/.exec(url);
+        const token = m ? decodeURIComponent(m[1]) : "";
+        let code = 400, body = { error: "invalid_token" };
+        if (token.startsWith("demo.")) {
+          try {
+            const info = JSON.parse(unb64url(token.split(".")[1]));
+            if (info.exp > Date.now() / 1000) { code = 200; body = info; }
+          } catch { /* 無效 */ }
+        }
+        return { getResponseCode: () => code, getContentText: () => JSON.stringify(body) };
+      },
+    };
     window.ContentService = {
       MimeType: { JSON: "application/json" },
       createTextOutput(s) {
@@ -102,11 +154,19 @@
     };
   }
 
+  const olCover = (isbn) => `https://covers.openlibrary.org/b/isbn/${isbn}-M.jpg`;
   const SAMPLE_BOOKS = [
-    { title: "小王子", authors: "安東尼・聖修伯里", publisher: "示範出版社", tags: "經典, 童話", location: "客廳書櫃 A1",
+    { title: "小王子", authors: "安東尼・聖修伯里", tags: "經典, 童話", location: "A1",
       description: "這是示範用的書籍資料。正式使用時，掃描書背條碼就會自動帶入書名、作者與封面。" },
-    { title: "人類大歷史", authors: "哈拉瑞", publisher: "示範出版社", tags: "歷史, 非小說", location: "客廳書櫃 A2" },
-    { title: "The Little Prince", authors: "Antoine de Saint-Exupéry", language: "en", tags: "English", location: "書房 B1" },
+    { title: "人類大歷史", authors: "哈拉瑞", tags: "歷史, 非小說", location: "A2" },
+    { title: "The Little Prince", authors: "Antoine de Saint-Exupéry", language: "en", tags: "English, 經典", location: "B1" },
+    { title: "被討厭的勇氣", authors: "岸見一郎、古賀史健", isbn: "9789861371955", cover: olCover("9789861371955"), tags: "心理, 非小說", location: "A3" },
+    { title: "挪威的森林", authors: "村上春樹", isbn: "9789571340043", cover: olCover("9789571340043"), tags: "小說, 日本文學", location: "A1" },
+    { title: "哈利波特：神秘的魔法石", authors: "J. K. Rowling", isbn: "9789573317241", cover: olCover("9789573317241"), tags: "小說, 奇幻", location: "B2" },
+    { title: "公衛的十堂課", authors: "示範作者", tags: "公共衛生, 非小說", location: "C1" },
+    { title: "流行病學入門", authors: "示範作者", tags: "公共衛生, 教科書", location: "C1" },
+    { title: "原子習慣", authors: "詹姆斯・克利爾", tags: "自我成長, 非小說", location: "A3" },
+    { title: "三體", authors: "劉慈欣", tags: "小說, 科幻", location: "B2" },
   ];
 
   function rpc(body) {
@@ -116,6 +176,8 @@
 
   window.TsundokuDemo = {
     password: DEMO_PASSWORD,
+    domain: DEMO_DOMAIN,
+    makeToken,
     boot(code) {
       load();
       installStubs();
@@ -126,9 +188,19 @@
         window.setup();
         SAMPLE_BOOKS.forEach((book) => rpc({ action: "add", key: DEMO_PASSWORD, book }));
         const list = rpc({ action: "list" }).books;
-        const today = new Date();
-        const due = new Date(today.getTime() + 12 * 864e5).toISOString().slice(0, 10);
-        rpc({ action: "borrow", id: list[list.length - 2].id, borrower: "示範借閱人", contact: "0912-000-000", due_date: due });
+        const byTitle = (t) => list.find((b) => b.title === t).id;
+        const dueIn = (days) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
+        const lend = (title, who, email, days) =>
+          rpc({ action: "borrow", key: DEMO_PASSWORD, id: byTitle(title), borrower: who, contact: email, due_date: dueIn(days) });
+        // 幾筆借閱紀錄，讓「熱門借閱」有東西可以顯示
+        [["被討厭的勇氣", 5], ["原子習慣", 4], ["三體", 3]].forEach(([t, n]) => {
+          for (let i = 0; i < n; i++) {
+            const r = lend(t, "同事" + (i + 1), `colleague${i + 1}@${DEMO_DOMAIN}`, 14);
+            rpc({ action: "returnLoan", key: DEMO_PASSWORD, id: r.loan.id });
+          }
+        });
+        lend("人類大歷史", "王小明", "wang@" + DEMO_DOMAIN, 12);
+        lend("三體", "陳大文", "chen@" + DEMO_DOMAIN, 20);
       }
     },
     async call(body) {

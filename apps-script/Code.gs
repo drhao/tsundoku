@@ -7,13 +7,20 @@
  *   2. 選擇 setup 函式並執行一次：會建立工作表，並在「執行記錄」顯示管理密碼。
  *   3. 部署為「網頁應用程式」（執行身分：我；誰可以存取：所有人），把網址填進網站的 config.js。
  *
- * 管理密碼存在「專案設定 → 指令碼屬性 → ADMIN_PASSWORD」，可以隨時在那裡修改。
+ * 設定都放在「專案設定 → 指令碼屬性」：
+ *   ADMIN_PASSWORD         管理密碼（setup 自動產生，可修改）
+ *   GOOGLE_CLIENT_ID       Google 登入用的用戶端 ID；有填才會啟用「用 Google 帳號登入借書」
+ *   ALLOWED_DOMAIN         允許登入的網域，例如 example.gov.tw（多個用逗號分隔）
+ *   ADMIN_EMAILS           管理員 Email（多個用逗號分隔），用這些帳號登入就是管理員
+ *   SELF_RETURN            借閱人能否自己按「歸還」：是／否（預設：是）
+ *   BROWSE_REQUIRES_LOGIN  看書單也要先登入：是／否（預設：否）
  */
 
 const LOAN_DAYS = 30;       // 預設借期（天）
 const MAX_LOAN_DAYS = 365;  // 借期上限（天）
 
-// 欄位定義：[程式用的代號, 試算表標題]。程式靠標題找欄位，所以欄位順序可以自由調整，但標題文字請勿修改。
+// 欄位定義：[程式用的代號, 試算表標題]。程式靠標題找欄位，欄位順序可以自由調整，但標題文字請勿修改。
+// 缺少的欄位會自動加在最右邊。
 const BOOK_COLUMNS = [
   ["id", "編號"], ["isbn", "ISBN"], ["title", "書名"], ["subtitle", "副標題"],
   ["authors", "作者"], ["publisher", "出版社"], ["published", "出版日期"], ["pages", "頁數"],
@@ -24,7 +31,7 @@ const BOOK_COLUMNS = [
 const LOAN_COLUMNS = [
   ["id", "編號"], ["book_id", "書籍編號"], ["book_title", "書名"], ["borrower", "借閱人"],
   ["contact", "聯絡方式"], ["note", "備註"], ["borrowed_at", "借出日"], ["due_date", "應還日"],
-  ["returned_at", "歸還日"],
+  ["returned_at", "歸還日"], ["borrower_email", "借閱人Email"], ["returned_by", "歸還登記人"],
 ];
 const TABLES = {
   books: { sheet: "書籍", columns: BOOK_COLUMNS },
@@ -34,7 +41,7 @@ const EDITABLE_BOOK_FIELDS = [
   "isbn", "title", "subtitle", "authors", "publisher", "published", "pages", "language",
   "tags", "location", "lendable", "cover", "description", "notes",
 ];
-// 訪客看得到的欄位（擺放位置、備註只有管理者看得到）
+// 一般使用者看得到的欄位（擺放位置、備註只有管理者看得到）
 const GUEST_BOOK_FIELDS = [
   "id", "isbn", "title", "subtitle", "authors", "publisher", "published", "pages",
   "language", "tags", "lendable", "cover", "created_at",
@@ -57,16 +64,19 @@ function doPost(e) {
   try {
     return jsonOut_(dispatch_(req));
   } catch (err) {
-    return jsonOut_({ error: (err && err.message) || String(err) });
+    return jsonOut_({ error: (err && err.message) || String(err), code: (err && err.code) || "" });
   }
 }
 
+// admin：限管理員；member：限已登入者（或管理員）；browse：設定「看書單也要登入」時需登入
 const ACTIONS = {
   info:       { run: actionInfo_ },
   login:      { run: actionLogin_ },
-  list:       { run: actionList_ },
-  get:        { run: actionGet_ },
+  list:       { run: actionList_, browse: true },
+  get:        { run: actionGet_, browse: true },
   borrow:     { run: actionBorrow_, write: true },
+  myLoans:    { run: actionMyLoans_, member: true },
+  returnMine: { run: actionReturnMine_, member: true, write: true },
   add:        { run: actionAdd_, admin: true, write: true },
   update:     { run: actionUpdate_, admin: true, write: true },
   remove:     { run: actionRemove_, admin: true, write: true },
@@ -82,31 +92,104 @@ function dispatch_(req) {
   TODAY_CACHE_ = null;
   const action = ACTIONS[req.action];
   if (!action) throw new Error("未知的操作：" + req.action);
-  const admin = checkKey_(req.key);
-  if (action.admin && !admin) throw new Error("需要管理員權限，請重新登入");
-  if (!action.write) return action.run(req, admin);
+  const ctx = { user: null, authError: "" };
+  try {
+    ctx.user = verifyUser_(req.idToken);
+  } catch (err) {
+    ctx.authError = err.message;
+    ctx.authCode = err.code || "AUTH_EXPIRED";
+  }
+  ctx.admin = checkKey_(req.key) || !!(ctx.user && adminEmails_().indexOf(ctx.user.email) >= 0);
+  ctx.member = !!ctx.user || ctx.admin;
+
+  if (action.admin && !ctx.admin) throw err_("需要管理員權限，請重新登入", "ADMIN_REQUIRED");
+  if ((action.member || (action.browse && browseRequiresLogin_())) && !ctx.member) {
+    throw err_(ctx.authError || "請先用 Google 帳號登入", ctx.authCode || "LOGIN_REQUIRED");
+  }
+  if (!action.write) return action.run(req, ctx);
   // 寫入時上鎖，避免兩個人同時借同一本書
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    return action.run(req, admin);
+    return action.run(req, ctx);
   } finally {
     lock.releaseLock();
   }
 }
 
+// ───────────────────────── 身分驗證 ─────────────────────────
+
 function checkKey_(key) {
   if (!key) return false;
-  const pw = PropertiesService.getScriptProperties().getProperty("ADMIN_PASSWORD");
+  const pw = prop_("ADMIN_PASSWORD");
   if (pw && String(key) === pw) return true;
   Utilities.sleep(1000); // 放慢猜密碼的速度
   return false;
 }
 
+function googleMode_() { return !!prop_("GOOGLE_CLIENT_ID"); }
+function allowedDomains_() { return listProp_("ALLOWED_DOMAIN"); }
+function adminEmails_() { return listProp_("ADMIN_EMAILS"); }
+function selfReturn_() { return parseBool_(prop_("SELF_RETURN") || "是"); }
+function browseRequiresLogin_() { return googleMode_() && parseBool_(prop_("BROWSE_REQUIRES_LOGIN") || "否"); }
+
+/**
+ * 驗證網站送來的 Google 登入憑證（ID token），回傳 { email, name, picture }。
+ * 沒有憑證或沒啟用 Google 登入時回傳 null；憑證無效時丟出錯誤。
+ */
+function verifyUser_(token) {
+  if (!token) return null;
+  const clientId = prop_("GOOGLE_CLIENT_ID");
+  if (!clientId) return null;
+  token = String(token);
+  const cache = CacheService.getScriptCache();
+  const cacheKey = "tok_" + Utilities.base64EncodeWebSafe(
+    Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token)
+  );
+  const hit = cache.get(cacheKey);
+  if (hit) return JSON.parse(hit);
+
+  const res = UrlFetchApp.fetch(
+    "https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(token),
+    { muteHttpExceptions: true }
+  );
+  if (res.getResponseCode() !== 200) throw err_("登入已過期，請重新登入", "AUTH_EXPIRED");
+  const info = JSON.parse(res.getContentText());
+  const now = Math.floor(Date.now() / 1000);
+  if (info.aud !== clientId) throw err_("登入資訊不正確，請重新登入", "AUTH_EXPIRED");
+  if (["accounts.google.com", "https://accounts.google.com"].indexOf(info.iss) < 0) {
+    throw err_("登入資訊不正確，請重新登入", "AUTH_EXPIRED");
+  }
+  if (!(Number(info.exp) > now)) throw err_("登入已過期，請重新登入", "AUTH_EXPIRED");
+  if (String(info.email_verified) !== "true") throw err_("這個 Google 帳號的 Email 尚未驗證", "AUTH_DENIED");
+
+  const domains = allowedDomains_();
+  // 用 hd（Google Workspace 網域）判斷，不用 Email 後綴：個人 Google 帳號也可能掛著機關 Email
+  if (domains.length && domains.indexOf(String(info.hd || "").toLowerCase()) < 0) {
+    throw err_("只有 " + domains.join("、") + " 的帳號可以登入", "AUTH_DENIED");
+  }
+  const email = String(info.email).toLowerCase();
+  const user = { email: email, name: info.name || email.split("@")[0], picture: info.picture || "" };
+  const ttl = Math.min(Number(info.exp) - now, 21600);
+  if (ttl > 30) cache.put(cacheKey, JSON.stringify(user), ttl);
+  return user;
+}
+
 // ───────────────────────── 操作 ─────────────────────────
 
-function actionInfo_(req, admin) {
-  return { admin: admin, loanDays: LOAN_DAYS, today: today_() };
+function actionInfo_(req, ctx) {
+  const out = {
+    admin: ctx.admin, loanDays: LOAN_DAYS, today: today_(),
+    user: ctx.user, authError: ctx.authError || "",
+    auth: { mode: "none" },
+  };
+  if (googleMode_()) {
+    out.auth = {
+      mode: "google", clientId: prop_("GOOGLE_CLIENT_ID"), domains: allowedDomains_(),
+      selfReturn: selfReturn_(), browseRequiresLogin: browseRequiresLogin_(),
+    };
+  }
+  return out;
 }
 
 function actionLogin_(req) {
@@ -114,63 +197,112 @@ function actionLogin_(req) {
   return { ok: true };
 }
 
-function actionList_(req, admin) {
-  const active = activeLoansByBook_();
+function actionList_(req, ctx) {
+  const active = {};
+  const counts = {};
+  readTable_("loans").rows.forEach(function (l) {
+    counts[l.book_id] = (counts[l.book_id] || 0) + 1;
+    if (!l.returned_at) active[l.book_id] = l;
+  });
   const books = readTable_("books").rows.map(function (b) {
-    return bookOut_(b, admin, active[b.id], false);
+    const o = bookOut_(b, ctx, active[b.id], false);
+    o.borrow_count = counts[b.id] || 0;
+    return o;
   });
   books.reverse(); // 最新建檔的在前面
   return { books: books };
 }
 
-function actionGet_(req, admin) {
+function actionGet_(req, ctx) {
   const book = findRow_(readTable_("books"), req.id, "找不到這本書，可能已被刪除");
   const loans = readTable_("loans").rows.filter(function (l) { return l.book_id === book.id; });
   const active = loans.filter(function (l) { return !l.returned_at; })[0];
-  const out = { book: bookOut_(book, admin, active, true) };
-  if (admin) out.loans = loans.map(function (l) { return loanOut_(l, true); }).reverse();
+  const out = { book: bookOut_(book, ctx, active, true) };
+  out.book.borrow_count = loans.length;
+  if (ctx.admin) out.loans = loans.map(function (l) { return loanOut_(l, ctx); }).reverse();
   return out;
 }
 
-function actionBorrow_(req, admin) {
+function actionBorrow_(req, ctx) {
+  let borrower, contact, email = "";
+  if (googleMode_()) {
+    if (!ctx.member) throw err_(ctx.authError || "請先用 Google 帳號登入再借書", ctx.authCode || "LOGIN_REQUIRED");
+    if (ctx.admin && clip_(req.borrower, 50)) {
+      // 管理員代為登記借給別人
+      borrower = clip_(req.borrower, 50);
+      contact = clip_(req.contact, 100);
+      if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contact)) email = contact.toLowerCase();
+    } else if (ctx.user) {
+      borrower = ctx.user.name;
+      contact = ctx.user.email;
+      email = ctx.user.email;
+    } else {
+      throw new Error("請填寫借閱人名字");
+    }
+  } else {
+    borrower = clip_(req.borrower, 50);
+    contact = clip_(req.contact, 100);
+    if (!borrower) throw new Error("請填寫借閱人名字");
+  }
+
   const book = findRow_(readTable_("books"), req.id, "找不到這本書，可能已被刪除");
   if (!parseBool_(book.lendable)) throw new Error("這本書不開放外借");
   const loans = readTable_("loans");
   if (loans.rows.some(function (l) { return l.book_id === book.id && !l.returned_at; })) {
     throw new Error("這本書剛剛已經被借走了");
   }
-  const borrower = clip_(req.borrower, 50);
-  if (!borrower) throw new Error("請填寫借閱人名字");
   const today = today_();
   const due = clip_(req.due_date, 10) || addDays_(today, LOAN_DAYS);
   if (!isDate_(due) || due < today) throw new Error("預計歸還日不正確");
   if (due > addDays_(today, MAX_LOAN_DAYS)) throw new Error("借期最長一年");
   const loan = {
     id: nextId_(loans), book_id: book.id, book_title: book.title, borrower: borrower,
-    contact: clip_(req.contact, 100), note: clip_(req.note, 200),
-    borrowed_at: today, due_date: due, returned_at: "",
+    contact: contact, note: clip_(req.note, 200), borrowed_at: today, due_date: due,
+    returned_at: "", borrower_email: email, returned_by: "",
   };
   appendRow_(loans, loan);
-  return { loan: loanOut_(loan, admin) };
+  return { loan: loanOut_(loan, ctx) };
 }
 
-function actionAdd_(req) {
+function actionMyLoans_(req, ctx) {
+  if (!ctx.user) return { loans: [] };
+  const books = booksById_();
+  const loans = readTable_("loans").rows
+    .filter(function (l) { return l.borrower_email && l.borrower_email === ctx.user.email; })
+    .map(function (l) { return withBook_(loanOut_(l, ctx), books[l.book_id]); })
+    .reverse();
+  return { loans: loans, selfReturn: selfReturn_() };
+}
+
+function actionReturnMine_(req, ctx) {
+  if (!selfReturn_()) throw new Error("請把書交給管理員登記歸還");
+  if (!ctx.user) throw err_("請先用 Google 帳號登入", "LOGIN_REQUIRED");
+  const loans = readTable_("loans");
+  const loan = findRow_(loans, req.id, "找不到這筆借閱紀錄");
+  if (loan.borrower_email !== ctx.user.email) throw new Error("只能歸還自己借的書");
+  if (loan.returned_at) throw new Error("這本書已經歸還了");
+  const changes = { returned_at: today_(), returned_by: ctx.user.email };
+  updateRow_(loans, loan, changes);
+  return { loan: loanOut_(Object.assign({}, loan, changes), ctx) };
+}
+
+function actionAdd_(req, ctx) {
   const books = readTable_("books");
   const data = cleanBook_(req.book || {}, false);
   const now = now_();
   const book = Object.assign({ lendable: "是" }, data, { id: nextId_(books), created_at: now, updated_at: now });
   appendRow_(books, book);
-  return { book: bookOut_(book, true, null, true) };
+  return { book: bookOut_(book, ctx, null, true) };
 }
 
-function actionUpdate_(req) {
+function actionUpdate_(req, ctx) {
   const books = readTable_("books");
   const book = findRow_(books, req.id, "找不到這本書，可能已被刪除");
   const changes = cleanBook_(req.book || {}, true);
   changes.updated_at = now_();
   updateRow_(books, book, changes);
   const merged = Object.assign({}, book, changes);
-  return { book: bookOut_(merged, true, activeLoansByBook_()[book.id], true) };
+  return { book: bookOut_(merged, ctx, activeLoansByBook_()[book.id], true) };
 }
 
 function actionRemove_(req) {
@@ -180,34 +312,25 @@ function actionRemove_(req) {
   return { ok: true };
 }
 
-function actionLoans_(req) {
-  const books = {};
-  readTable_("books").rows.forEach(function (b) { books[b.id] = b; });
+function actionLoans_(req, ctx) {
+  const books = booksById_();
   let loans = readTable_("loans").rows;
   if (req.status !== "all") loans = loans.filter(function (l) { return !l.returned_at; });
   return {
-    loans: loans.map(function (l) {
-      const o = loanOut_(l, true);
-      const b = books[l.book_id];
-      o.book_exists = !!b;
-      o.cover = b ? b.cover : "";
-      o.authors = b ? b.authors : "";
-      if (b) o.book_title = b.title;
-      return o;
-    }).reverse(),
+    loans: loans.map(function (l) { return withBook_(loanOut_(l, ctx), books[l.book_id]); }).reverse(),
   };
 }
 
-function actionReturnLoan_(req) {
+function actionReturnLoan_(req, ctx) {
   const loans = readTable_("loans");
   const loan = findRow_(loans, req.id, "找不到這筆借閱紀錄");
   if (loan.returned_at) throw new Error("這筆借閱已經歸還了");
-  const changes = { returned_at: today_() };
+  const changes = { returned_at: today_(), returned_by: ctx.user ? ctx.user.email : "管理員" };
   updateRow_(loans, loan, changes);
-  return { loan: loanOut_(Object.assign({}, loan, changes), true) };
+  return { loan: loanOut_(Object.assign({}, loan, changes), ctx) };
 }
 
-function actionUpdateLoan_(req) {
+function actionUpdateLoan_(req, ctx) {
   const loans = readTable_("loans");
   const loan = findRow_(loans, req.id, "找不到這筆借閱紀錄");
   const changes = {};
@@ -223,7 +346,7 @@ function actionUpdateLoan_(req) {
   if ("contact" in req) changes.contact = clip_(req.contact, 100);
   if ("note" in req) changes.note = clip_(req.note, 200);
   updateRow_(loans, loan, changes);
-  return { loan: loanOut_(Object.assign({}, loan, changes), true) };
+  return { loan: loanOut_(Object.assign({}, loan, changes), ctx) };
 }
 
 function actionRemoveLoan_(req) {
@@ -235,35 +358,48 @@ function actionRemoveLoan_(req) {
 
 // ───────────────────────── 輸出格式 ─────────────────────────
 
-function bookOut_(b, admin, loan, full) {
+function bookOut_(b, ctx, loan, full) {
   const o = {};
   GUEST_BOOK_FIELDS.forEach(function (k) { o[k] = b[k] === undefined ? "" : b[k]; });
   o.id = Number(b.id);
   o.isbn = String(b.isbn || "");
   o.pages = Number(b.pages) || "";
   o.lendable = parseBool_(b.lendable);
-  if (admin) {
+  if (ctx.admin) {
     o.location = b.location || "";
     o.notes = b.notes || "";
   }
   if (full) o.description = b.description || "";
-  o.loan = loan ? loanOut_(loan, admin) : null;
+  o.loan = loan ? loanOut_(loan, ctx) : null;
   return o;
 }
 
-function loanOut_(l, admin) {
+function loanOut_(l, ctx) {
   const o = {
     id: Number(l.id), book_id: Number(l.book_id),
     borrowed_at: String(l.borrowed_at || ""), due_date: String(l.due_date || ""),
     returned_at: String(l.returned_at || ""),
   };
   o.overdue = !o.returned_at && !!o.due_date && o.due_date < today_();
-  if (admin) {
+  o.mine = !!(ctx.user && l.borrower_email && l.borrower_email === ctx.user.email);
+  if (ctx.admin || o.mine) {
     o.borrower = l.borrower || "";
     o.contact = String(l.contact || "");
     o.note = l.note || "";
     o.book_title = l.book_title || "";
   }
+  if (ctx.admin) {
+    o.borrower_email = l.borrower_email || "";
+    o.returned_by = l.returned_by || "";
+  }
+  return o;
+}
+
+function withBook_(o, b) {
+  o.book_exists = !!b;
+  o.cover = b ? b.cover : "";
+  o.authors = b ? b.authors : "";
+  if (b) o.book_title = b.title;
   return o;
 }
 
@@ -298,10 +434,16 @@ function readTable_(name) {
   if (!sheet) throw new Error("找不到工作表「" + def.sheet + "」，請先在 Apps Script 執行 setup");
   const values = sheet.getDataRange().getValues();
   const header = (values[0] || []).map(function (h) { return String(h).trim(); });
+  while (header.length && header[header.length - 1] === "") header.pop();
   const index = {};
   def.columns.forEach(function (col) {
-    const i = header.indexOf(col[1]);
-    if (i < 0) throw new Error("工作表「" + def.sheet + "」缺少欄位「" + col[1] + "」，請重新執行 setup");
+    let i = header.indexOf(col[1]);
+    if (i < 0) {
+      // 舊版試算表缺少的欄位：自動補在最右邊
+      i = header.length;
+      sheet.getRange(1, i + 1).setValue(col[1]);
+      header.push(col[1]);
+    }
     index[col[0]] = i;
   });
   const tz = tz_();
@@ -311,6 +453,7 @@ function readTable_(name) {
     def.columns.forEach(function (col) { row[col[0]] = cell_(values[r][index[col[0]]], tz); });
     row.id = Number(row.id) || 0;
     if ("book_id" in row) row.book_id = Number(row.book_id) || 0;
+    if ("borrower_email" in row) row.borrower_email = String(row.borrower_email || "").toLowerCase();
     if (row.id) rows.push(row);
   }
   return { name: name, sheet: sheet, index: index, width: header.length, rows: rows };
@@ -330,6 +473,12 @@ function findRow_(table, id, message) {
   const row = table.rows.filter(function (r) { return r.id === n; })[0];
   if (!row) throw new Error(message);
   return row;
+}
+
+function booksById_() {
+  const books = {};
+  readTable_("books").rows.forEach(function (b) { books[b.id] = b; });
+  return books;
 }
 
 function appendRow_(table, obj) {
@@ -373,6 +522,17 @@ function activeLoansByBook_() {
 
 // ───────────────────────── 小工具 ─────────────────────────
 
+function prop_(key) {
+  return String(PropertiesService.getScriptProperties().getProperty(key) || "").trim();
+}
+function listProp_(key) {
+  return prop_(key).split(/[,，\s]+/).map(function (s) { return s.trim().toLowerCase(); }).filter(String);
+}
+function err_(message, code) {
+  const e = new Error(message);
+  e.code = code;
+  return e;
+}
 function tz_() {
   return SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone() || Session.getScriptTimeZone();
 }
@@ -406,7 +566,7 @@ function jsonOut_(obj) {
 
 /**
  * 第一次使用時執行：建立「書籍」「借閱紀錄」兩個工作表，並產生管理密碼。
- * 重複執行也沒關係，不會清掉已有的資料。
+ * 重複執行也沒關係，不會清掉已有的資料。更新程式後也請再執行一次，以取得新的授權。
  */
 function setup() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -421,10 +581,7 @@ function setup() {
       sheet.getRange(1, 1, 1, labels.length).setValues([labels]).setFontWeight("bold");
       sheet.setFrozenRows(1);
     } else {
-      const missing = labels.filter(function (l) { return existing.indexOf(l) < 0; });
-      if (missing.length) {
-        sheet.getRange(1, existing.length + 1, 1, missing.length).setValues([missing]).setFontWeight("bold");
-      }
+      readTable_(name); // 補上缺少的欄位
     }
   });
   const props = PropertiesService.getScriptProperties();
@@ -433,7 +590,13 @@ function setup() {
     pw = Utilities.getUuid().replace(/-/g, "").slice(0, 10);
     props.setProperty("ADMIN_PASSWORD", pw);
   }
+  // 讓 Apps Script 要求「連線到外部服務」的授權（驗證 Google 登入需要）
+  try {
+    UrlFetchApp.fetch("https://oauth2.googleapis.com/tokeninfo", { muteHttpExceptions: true });
+  } catch (e) { /* 示範模式或沒有網路時略過 */ }
   Logger.log("✅ 設定完成！你的管理密碼是：" + pw);
-  Logger.log("想改密碼：左側「專案設定」→ 指令碼屬性 → 修改 ADMIN_PASSWORD");
+  Logger.log("Google 登入：" + (googleMode_()
+    ? "已啟用（網域：" + (allowedDomains_().join("、") || "未限制") + "；管理員：" + (adminEmails_().join("、") || "未設定") + "）"
+    : "未啟用（在指令碼屬性填入 GOOGLE_CLIENT_ID 即可啟用）"));
   return pw;
 }
