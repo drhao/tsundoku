@@ -383,6 +383,7 @@ function loanOut_(l, ctx) {
   };
   o.overdue = !o.returned_at && !!o.due_date && o.due_date < today_();
   o.mine = !!(ctx.user && l.borrower_email && l.borrower_email === ctx.user.email);
+  if (!ctx.admin && !o.mine) o.borrower_mask = maskName_(l.borrower);
   if (ctx.admin || o.mine) {
     o.borrower = l.borrower || "";
     o.contact = String(l.contact || "");
@@ -394,6 +395,19 @@ function loanOut_(l, ctx) {
     o.returned_by = l.returned_by || "";
   }
   return o;
+}
+
+// 只留姓氏給其他人看：王小明 → 王○○、歐陽娜娜 → 歐陽○○、John Smith → J. S.
+const COMPOUND_SURNAMES_ = ["歐陽", "司馬", "諸葛", "上官", "司徒", "東方", "皇甫", "長孫", "慕容", "令狐", "夏侯", "張簡", "范姜", "鍾離", "公孫", "端木", "尉遲"];
+function maskName_(name) {
+  const s = String(name || "").trim();
+  if (!s) return "";
+  const chars = Array.from(s);
+  if (/^[\u3400-\u9fff\uf900-\ufaff]/.test(s)) {
+    const n = COMPOUND_SURNAMES_.indexOf(chars.slice(0, 2).join("")) >= 0 && chars.length > 2 ? 2 : 1;
+    return chars.slice(0, n).join("") + "○".repeat(Math.max(1, Math.min(chars.length - n, 3)));
+  }
+  return s.split(/\s+/).map(function (w) { return Array.from(w)[0].toUpperCase() + "."; }).join(" ");
 }
 
 function withBook_(o, b) {

@@ -55,7 +55,7 @@
   function ensureDemo() {
     if (!demoReady) {
       demoReady = (async () => {
-        await loadScript("demo.js?v=7");
+        await loadScript("demo.js?v=8");
         const code = await (await fetch("apps-script/Code.gs", { cache: "no-cache" })).text();
         window.TsundokuDemo.boot(code);
       })();
@@ -643,23 +643,23 @@
       return a == null || z == null ? "" : `${Math.max(0, a - z)} 天`;
     };
     const rows = [...loans].sort((p, q) => String(p.borrowed_at).localeCompare(String(q.borrowed_at)) || p.id - q.id);
-    const cols = admin ? 4 : 3;
+    const showWho = admin || rows.some((l) => l.borrower_mask || l.mine);
     const lines = rows.map((l) => `<tr class="${l.mine ? "me" : ""}">
         <td class="stamp">${stamp(l.borrowed_at)}${!admin && l.mine ? `<span class="card-me">你</span>` : ""}</td>
-        ${admin ? `<td class="who">${esc(l.borrower || "")}</td>` : ""}
+        ${showWho ? `<td class="who">${admin ? esc(l.borrower || "") : l.mine ? "" : esc(l.borrower_mask || "")}</td>` : ""}
         <td class="stamp ret">${l.returned_at ? stamp(l.returned_at) : ""}</td>
         <td class="kept">${kept(l)}</td>
       </tr>`);
-    const blank = `<tr class="blank">${"<td></td>".repeat(cols)}</tr>`;
+    const blank = `<tr class="blank">${"<td></td>".repeat(showWho ? 4 : 3)}</tr>`;
     while (lines.length < Math.max(5, rows.length + 1)) lines.push(blank);
     return `<section class="lib-card" aria-label="借書卡">
         <header class="lib-card-head"><span class="lib-card-name">借書卡</span><span class="lib-card-no">No. ${String(b.id).padStart(4, "0")}</span></header>
         <div class="lib-card-title">${esc(b.title)}${b.authors ? `<span>${esc(splitList(b.authors)[0])}</span>` : ""}</div>
         <table>
-          <thead><tr><th>借出</th>${admin ? "<th>借閱人</th>" : ""}<th>歸還</th><th>借期</th></tr></thead>
+          <thead><tr><th>借出</th>${showWho ? "<th>借閱人</th>" : ""}<th>歸還</th><th>借期</th></tr></thead>
           <tbody>${lines.join("")}</tbody>
         </table>
-        <p class="lib-card-foot">${rows.length ? `共借出 ${rows.length} 次` : "還沒有人借過這本書，來當第一個吧。"}${admin ? "" : "・借閱人姓名只有管理員看得到"}</p>
+        <p class="lib-card-foot">${rows.length ? `共借出 ${rows.length} 次` : "還沒有人借過這本書，來當第一個吧。"}${admin || !rows.length ? "" : "・為保護隱私，借閱人只顯示姓氏"}</p>
       </section>`;
   }
 
