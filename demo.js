@@ -199,8 +199,13 @@
             rpc({ action: "returnLoan", key: DEMO_PASSWORD, id: r.loan.id });
           }
         });
-        lend("人類大歷史", "王小明", "wang@" + DEMO_DOMAIN, 12);
-        lend("三體", "陳大文", "chen@" + DEMO_DOMAIN, 20);
+        // 目前借出中的書：把借出日往前調，才看得出「已借出幾天」和逾期
+        const backdate = (r, borrowedDaysAgo, dueInDays) => {
+          const t = window.readTable_("loans");
+          window.updateRow_(t, window.findRow_(t, r.loan.id, ""), { borrowed_at: dueIn(-borrowedDaysAgo), due_date: dueIn(dueInDays) });
+        };
+        backdate(lend("人類大歷史", "王小明", "wang@" + DEMO_DOMAIN, 14), 9, 5);
+        backdate(lend("三體", "陳大文", "chen@" + DEMO_DOMAIN, 14), 23, -9);
       }
     },
     async call(body) {

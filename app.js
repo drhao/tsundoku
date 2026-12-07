@@ -55,7 +55,7 @@
   function ensureDemo() {
     if (!demoReady) {
       demoReady = (async () => {
-        await loadScript("demo.js");
+        await loadScript("demo.js?v=5");
         const code = await (await fetch("apps-script/Code.gs", { cache: "no-cache" })).text();
         window.TsundokuDemo.boot(code);
       })();
@@ -138,11 +138,27 @@
     return `<div class="cover" style="--h:${hue(title)}"><div class="cover-ph"><span>${esc(title)}</span><small>${esc(author)}</small></div>${img}</div>`;
   }
 
+  // 借出天數：借出當天算 0 天
+  function daysSince(date) {
+    const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(date || ""));
+    if (!m) return null;
+    const then = new Date(+m[1], +m[2] - 1, +m[3]);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return Math.max(0, Math.round((today - then) / 864e5));
+  }
+  function loanAge(l) {
+    const n = daysSince(l && l.borrowed_at);
+    return n == null ? "" : n === 0 ? "今天借出" : `已借出 ${n} 天`;
+  }
+
   function statusOf(b) {
     if (b.loan) {
-      if (b.loan.mine) return { cls: "mine", text: b.loan.overdue ? "你借的・已逾期" : "你借的" };
-      if (state.info.admin && b.loan.overdue) return { cls: "overdue", text: "逾期未還" };
-      return { cls: "out", text: "借出中" };
+      const n = daysSince(b.loan.borrowed_at);
+      const d = n == null ? "" : n === 0 ? "今天" : `${n} 天`;
+      if (b.loan.mine) return { cls: b.loan.overdue ? "overdue" : "mine", text: `你借的${d ? "・" + d : ""}${b.loan.overdue ? "・逾期" : ""}` };
+      if (state.info.admin && b.loan.overdue) return { cls: "overdue", text: `逾期・已借 ${d || "?"}` };
+      return { cls: "out", text: loanAge(b.loan) || "借出中" };
     }
     if (!b.lendable) return { cls: "no", text: "不外借" };
     return { cls: "ok", text: "可借閱" };
@@ -254,7 +270,6 @@
           </label>
           <div class="stats" id="stats"></div>
         </div>
-        <div class="hero-art" id="hero-art" aria-hidden="true"></div>
       </section>
       <div id="home-rows"></div>
       <section class="all-books" id="all-books">
@@ -335,7 +350,6 @@
     const books = state.books;
     if (!state.booksLoaded) {
       stats.innerHTML = "";
-      $("#hero-art").innerHTML = Array.from({ length: 3 }, (_, i) => `<div class="fan fan-${i}"><div class="cover" style="--h:${40 + i * 70}"></div></div>`).join("");
       return;
     }
     const avail = books.filter((b) => !b.loan && b.lendable).length;
@@ -343,9 +357,6 @@
     const tags = new Set(books.flatMap((b) => splitList(b.tags)));
     stats.innerHTML = [[books.length, "本藏書"], [avail, "本可借"], [authors.size, "位作者"], [tags.size, "個主題"]]
       .map(([n, l]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("");
-    const withCover = books.filter((b) => b.cover);
-    const picks = (withCover.length >= 3 ? withCover : books).slice(0, 5);
-    $("#hero-art").innerHTML = picks.map((b, i) => `<a class="fan fan-${i}" href="#/book/${b.id}" tabindex="-1">${coverHTML(b)}</a>`).join("");
   }
 
   function renderRows() {
@@ -574,7 +585,7 @@
       if (admin) {
         return `<div class="loan-current ${l.overdue ? "overdue" : ""}">
             <div><strong>借給 ${esc(l.borrower)}</strong>${l.contact ? `<span class="muted">・${esc(l.contact)}</span>` : ""}</div>
-            <div class="muted">${esc(l.borrowed_at)} 借出・應還 ${esc(l.due_date)}${l.overdue ? `<b class="warn-text">（已逾期）</b>` : ""}</div>
+            <div class="muted">${loanAge(l) ? `<span class="loan-days">${loanAge(l)}</span>` : ""}${esc(l.borrowed_at)} 借出・應還 ${esc(l.due_date)}${l.overdue ? `<b class="warn-text">（已逾期）</b>` : ""}</div>
             ${l.note ? `<div class="muted">備註：${esc(l.note)}</div>` : ""}
           </div>
           <div class="row">
@@ -586,11 +597,13 @@
         const selfReturn = !state.info.auth || state.info.auth.selfReturn !== false;
         return `<div class="loan-current mine ${l.overdue ? "overdue" : ""}">
             <div><strong>這本書在你手上</strong></div>
-            <div class="muted">${esc(l.borrowed_at)} 借出・請在 <b>${esc(l.due_date)}</b> 前歸還${l.overdue ? `<b class="warn-text">（已逾期）</b>` : ""}</div>
+            <div class="muted">${loanAge(l) ? `<span class="loan-days">${loanAge(l)}</span>` : ""}${esc(l.borrowed_at)} 借出・請在 <b>${esc(l.due_date)}</b> 前歸還${l.overdue ? `<b class="warn-text">（已逾期）</b>` : ""}</div>
           </div>
           ${selfReturn ? `<div class="row"><button type="button" class="primary" data-act="return-mine" data-id="${l.id}">我已歸還</button></div>` : `<p class="muted small">還書時請把書交給管理員登記。</p>`}`;
       }
-      return `<p class="notice">這本書目前借出中，預計 <b>${esc(l.due_date)}</b> 歸還。</p>`;
+      const n = daysSince(l.borrowed_at);
+      const when = n == null ? "目前借出中" : n === 0 ? "今天剛借出" : `已借出 <b>${n}</b> 天`;
+      return `<p class="notice">這本書${when}，${l.overdue ? `原定 <b>${esc(l.due_date)}</b> 歸還，目前還沒還回來。` : `預計 <b>${esc(l.due_date)}</b> 歸還。`}</p>`;
     }
     if (!b.lendable) return `<p class="notice">這本書不開放外借。</p>`;
     if (g && !user && !admin) {
@@ -654,7 +667,7 @@
             openBook(b.id);
           } else {
             const badge = $(".detail-info .badge", body);
-            if (badge) { badge.className = "badge out"; badge.textContent = "借出中"; }
+            if (badge) { badge.className = state.info.user ? "badge mine" : "badge out"; badge.textContent = state.info.user ? "你借的・今天" : "今天借出"; }
             $("#loan-box", body).innerHTML = `<div class="success-box"><div class="big-check">✓</div><p><b>借閱登記完成！</b></p><p>請在 <b>${esc(r.loan.due_date)}</b> 前歸還《${esc(b.title)}》。</p>${state.info.user ? `<p class="small"><a href="#/mine">查看我的借閱</a></p>` : ""}</div>`;
           }
         } catch (err) {
@@ -1333,7 +1346,7 @@
         <div class="loan-info">
           <div class="loan-title">${title}</div>
           <div><b>${esc(l.borrower)}</b>${l.contact ? `<span class="muted">・${esc(l.contact)}</span>` : ""}</div>
-          <div class="muted small">${esc(l.borrowed_at)} 借出・應還 ${esc(l.due_date)}${l.note ? `・${esc(l.note)}` : ""}</div>
+          <div class="muted small">${!l.returned_at && loanAge(l) ? `<span class="loan-days">${loanAge(l)}</span>` : ""}${esc(l.borrowed_at)} 借出・${l.returned_at ? `${esc(l.returned_at)} 歸還` : `應還 ${esc(l.due_date)}`}${l.note ? `・${esc(l.note)}` : ""}</div>
           <div class="row small-buttons">${status}
             ${l.returned_at ? `<button type="button" data-act="del">刪除紀錄</button>` : `<button type="button" class="primary" data-act="return">登記歸還</button><button type="button" data-act="extend">延後 14 天</button>`}
           </div>
@@ -1532,7 +1545,7 @@
         <div class="thumb">${coverHTML({ title: l.book_title, cover: l.cover, authors: l.authors })}</div>
         <div class="loan-info">
           <div class="loan-title">${l.book_exists ? `<a href="#/book/${l.book_id}">${esc(l.book_title)}</a>` : esc(l.book_title)}</div>
-          <div class="muted small">${esc(l.borrowed_at)} 借出・${l.returned_at ? `${esc(l.returned_at)} 歸還` : `應還 ${esc(l.due_date)}`}</div>
+          <div class="muted small">${!l.returned_at && loanAge(l) ? `<span class="loan-days">${loanAge(l)}</span>` : ""}${esc(l.borrowed_at)} 借出・${l.returned_at ? `${esc(l.returned_at)} 歸還` : `應還 ${esc(l.due_date)}`}</div>
           <div class="row small-buttons">${l.returned_at
             ? `<span class="badge ok">已歸還</span>`
             : `${l.overdue ? `<span class="badge overdue">逾期</span>` : `<span class="badge out">借閱中</span>`}${mineSelfReturn ? `<button type="button" class="primary" data-act="return-mine">我已歸還</button>` : ""}`}
