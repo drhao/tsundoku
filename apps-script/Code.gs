@@ -220,7 +220,22 @@ function actionGet_(req, ctx) {
   const out = { book: bookOut_(book, ctx, active, true) };
   out.book.borrow_count = loans.length;
   // 借書卡：大家都看得到借還日期；借閱人姓名只有管理員和借閱人本人看得到（loanOut_ 會過濾）
-  out.loans = loans.map(function (l) { return loanOut_(l, ctx); }).reverse();
+  let salt = "", used = {}, given = {};
+  out.loans = loans.map(function (l) {
+    const o = loanOut_(l, ctx);
+    if (!ctx.admin && !o.mine && (l.borrower || l.borrower_email)) {
+      const who = String(l.borrower_email || l.borrower).toLowerCase();
+      if (!given[who]) {
+        salt = salt || aliasSalt_();
+        let i = aliasIndex_(salt + "|" + book.id + "|" + who);
+        for (let n = 0; used[ALIASES_[i]] && n < ALIASES_.length; n++) i = (i + 1) % ALIASES_.length;
+        used[ALIASES_[i]] = true;
+        given[who] = ALIASES_[i];
+      }
+      o.borrower_alias = given[who];
+    }
+    return o;
+  }).reverse();
   return out;
 }
 
@@ -383,7 +398,6 @@ function loanOut_(l, ctx) {
   };
   o.overdue = !o.returned_at && !!o.due_date && o.due_date < today_();
   o.mine = !!(ctx.user && l.borrower_email && l.borrower_email === ctx.user.email);
-  if (!ctx.admin && !o.mine) o.borrower_mask = maskName_(l.borrower);
   if (ctx.admin || o.mine) {
     o.borrower = l.borrower || "";
     o.contact = String(l.contact || "");
@@ -397,17 +411,25 @@ function loanOut_(l, ctx) {
   return o;
 }
 
-// 只留姓氏給其他人看：王小明 → 王○○、歐陽娜娜 → 歐陽○○、John Smith → J. S.
-const COMPOUND_SURNAMES_ = ["歐陽", "司馬", "諸葛", "上官", "司徒", "東方", "皇甫", "長孫", "慕容", "令狐", "夏侯", "張簡", "范姜", "鍾離", "公孫", "端木", "尉遲"];
-function maskName_(name) {
-  const s = String(name || "").trim();
-  if (!s) return "";
-  const chars = Array.from(s);
-  if (/^[\u3400-\u9fff\uf900-\ufaff]/.test(s)) {
-    const n = COMPOUND_SURNAMES_.indexOf(chars.slice(0, 2).join("")) >= 0 && chars.length > 2 ? 2 : 1;
-    return chars.slice(0, n).join("") + "○".repeat(Math.max(1, Math.min(chars.length - n, 3)));
+// 借書卡上給其他人看的化名：同一本書上同一個人固定用同一個化名，換一本書就換一個，
+// 所以沒辦法靠化名串起某個人借過哪些書。用 Script Properties 裡的隨機鹽，別人也算不回去。
+const ALIASES_ = [
+  "王小明", "李小華", "陳大文", "林小美", "張志明", "張三", "李四", "王五", "趙六", "周小強",
+  "吳美玲", "鄭大同", "林阿土", "陳阿花", "王大明", "劉小雲", "許小芳", "楊小寶", "蔡阿嬌", "黃小翠",
+  "郭小涵", "曾小胖", "何小蘭", "江小魚", "高小樹", "宋小書", "葉小葉", "孫小悟", "簡單單", "白小白",
+];
+function aliasSalt_() {
+  const props = PropertiesService.getScriptProperties();
+  let salt = props.getProperty("ALIAS_SALT");
+  if (!salt) {
+    salt = Utilities.getUuid();
+    props.setProperty("ALIAS_SALT", salt);
   }
-  return s.split(/\s+/).map(function (w) { return Array.from(w)[0].toUpperCase() + "."; }).join(" ");
+  return salt;
+}
+function aliasIndex_(text) {
+  const d = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text);
+  return (((d[0] & 255) << 16) | ((d[1] & 255) << 8) | (d[2] & 255)) % ALIASES_.length;
 }
 
 function withBook_(o, b) {

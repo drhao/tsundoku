@@ -55,7 +55,7 @@
   function ensureDemo() {
     if (!demoReady) {
       demoReady = (async () => {
-        await loadScript("demo.js?v=8");
+        await loadScript("demo.js?v=9");
         const code = await (await fetch("apps-script/Code.gs", { cache: "no-cache" })).text();
         window.TsundokuDemo.boot(code);
       })();
@@ -643,10 +643,10 @@
       return a == null || z == null ? "" : `${Math.max(0, a - z)} 天`;
     };
     const rows = [...loans].sort((p, q) => String(p.borrowed_at).localeCompare(String(q.borrowed_at)) || p.id - q.id);
-    const showWho = admin || rows.some((l) => l.borrower_mask || l.mine);
+    const showWho = admin || rows.some((l) => l.borrower_alias || l.mine);
     const lines = rows.map((l) => `<tr class="${l.mine ? "me" : ""}">
         <td class="stamp">${stamp(l.borrowed_at)}${!admin && l.mine ? `<span class="card-me">你</span>` : ""}</td>
-        ${showWho ? `<td class="who">${admin ? esc(l.borrower || "") : l.mine ? "" : esc(l.borrower_mask || "")}</td>` : ""}
+        ${showWho ? `<td class="who">${admin ? esc(l.borrower || "") : l.mine ? "" : esc(l.borrower_alias || "")}</td>` : ""}
         <td class="stamp ret">${l.returned_at ? stamp(l.returned_at) : ""}</td>
         <td class="kept">${kept(l)}</td>
       </tr>`);
@@ -659,7 +659,7 @@
           <thead><tr><th>借出</th>${showWho ? "<th>借閱人</th>" : ""}<th>歸還</th><th>借期</th></tr></thead>
           <tbody>${lines.join("")}</tbody>
         </table>
-        <p class="lib-card-foot">${rows.length ? `共借出 ${rows.length} 次` : "還沒有人借過這本書，來當第一個吧。"}${admin || !rows.length ? "" : "・為保護隱私，借閱人只顯示姓氏"}</p>
+        <p class="lib-card-foot">${rows.length ? `共借出 ${rows.length} 次` : "還沒有人借過這本書，來當第一個吧。"}${admin || !rows.length ? "" : "・借閱人是隨機取的化名，保護大家的隱私"}</p>
       </section>`;
   }
 
