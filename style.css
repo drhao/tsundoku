@@ -191,8 +191,10 @@ label.hero-search { position: relative; display: block; max-width: 560px; }
 .mini-cover { position: relative; }
 .mini-title { font-weight: 600; font-size: .88rem; line-height: 1.35; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mini-meta { font-size: .78rem; color: var(--muted); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+/* 名次放右下角，取代書封上的網站標誌，才不會蓋到書名 */
+.mini-cover:has(.rank) .cp-mark { visibility: hidden; }
 .rank {
-  position: absolute; left: 6px; top: 6px; z-index: 3; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 6px;
+  position: absolute; right: 6px; bottom: 6px; z-index: 3; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 6px;
   background: var(--ink); color: var(--on-ink); font-size: .8rem; font-weight: 700; display: grid; place-items: center;
   font-variant-numeric: tabular-nums;
 }
@@ -229,79 +231,50 @@ label.hero-search { position: relative; display: block; max-width: 560px; }
 @keyframes pulse { to { opacity: .5; } }
 
 .cover {
-  position: relative; width: 100%; aspect-ratio: 2 / 3; border-radius: 3px 5px 5px 3px; overflow: hidden; container-type: inline-size;
+  position: relative; width: 100%; aspect-ratio: 2 / 3; border-radius: 6px; overflow: hidden; container-type: inline-size;
   background: hsl(var(--h, 30) 30% 80%); box-shadow: var(--shadow-sm), 0 4px 12px rgba(0, 0, 0, .08);
   transition: transform .2s ease, box-shadow .2s ease;
 }
 .cover img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; }
 
-/* ── 沒有封面圖片時的統一書封 ── */
+/* ── 沒有封面圖片時的統一書封（現代風）──
+   純色底＋一個大幾何圖形（圓、拱形、四分之一圓三選一）＋粗體書名＋作者＋網站標誌 */
 .cover-ph {
-  --paper: hsl(var(--h, 30) 34% 82%);
-  --paper-2: hsl(var(--h, 30) 30% 74%);
-  --deep: hsl(var(--h, 30) 32% 28%);
-  --label: hsl(var(--h, 40) 45% 96%);
-  --label-ink: hsl(var(--h, 30) 30% 18%);
-  --seal: #b8432f;
+  --bg: hsl(var(--h, 30) 30% 80%);
+  --shape: hsl(var(--h, 30) 32% 72%);
+  --ink: hsl(var(--h, 30) 40% 15%);
   position: absolute; inset: 0; z-index: 0; overflow: hidden;
-  background:
-    repeating-linear-gradient(135deg, transparent 0 3px, rgba(255, 255, 255, .06) 3px 4px),
-    linear-gradient(160deg, var(--paper), var(--paper-2));
-  font-family: "Noto Serif TC", "Source Han Serif TC", "Songti TC", "PMingLiU", "MingLiU", serif;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 6cqw;
+  padding: 11cqw 10cqw 9cqw;
+  background: var(--bg); color: var(--ink);
 }
-/* 書脊的折痕 */
-.cover-ph::before {
-  content: ""; position: absolute; inset: 0 auto 0 0; width: 7%; z-index: 2;
-  background: linear-gradient(90deg, rgba(0, 0, 0, .16), rgba(0, 0, 0, .04) 55%, rgba(255, 255, 255, .22) 70%, rgba(0, 0, 0, .06) 100%);
+.cover-ph::after { content: ""; position: absolute; z-index: -1; background: var(--shape); }
+.cover-ph[data-shape="0"]::after { width: 120cqw; aspect-ratio: 1; border-radius: 50%; right: -52cqw; bottom: -34cqw; }
+.cover-ph[data-shape="1"]::after { left: 10cqw; right: 10cqw; bottom: 0; height: 56cqw; border-radius: 40cqw 40cqw 0 0; }
+.cover-ph[data-shape="2"]::after { left: 0; bottom: 0; width: 78cqw; height: 78cqw; border-top-right-radius: 100%; }
+.cp-title {
+  font-weight: 800; font-size: 12.5cqw; line-height: 1.18; letter-spacing: -.01em; word-break: break-word;
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
 }
-/* 花紋 */
-.cover-ph::after {
-  content: ""; position: absolute; width: 92cqw; aspect-ratio: 1; right: -30cqw; bottom: 4cqw;
-  background: var(--deep); opacity: .13; transform: rotate(18deg);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -50 100 100'%3E%3Crect x='-50' y='-50' width='100' height='100' fill='%23000'/%3E%3Cg fill='%23fff'%3E%3Cellipse cx='0' cy='-23' rx='13' ry='23' transform='rotate%280%29'/%3E%3Cellipse cx='0' cy='-23' rx='13' ry='23' transform='rotate%2872%29'/%3E%3Cellipse cx='0' cy='-23' rx='13' ry='23' transform='rotate%28144%29'/%3E%3Cellipse cx='0' cy='-23' rx='13' ry='23' transform='rotate%28216%29'/%3E%3Cellipse cx='0' cy='-23' rx='13' ry='23' transform='rotate%28288%29'/%3E%3C/g%3E%3Ccircle r='7' fill='%23000'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -50 100 100'%3E%3Crect x='-50' y='-50' width='100' height='100' fill='%23000'/%3E%3Cg fill='%23fff'%3E%3Cellipse cx='0' cy='-23' rx='13' ry='23' transform='rotate%280%29'/%3E%3Cellipse cx='0' cy='-23' rx='13' ry='23' transform='rotate%2872%29'/%3E%3Cellipse cx='0' cy='-23' rx='13' ry='23' transform='rotate%28144%29'/%3E%3Cellipse cx='0' cy='-23' rx='13' ry='23' transform='rotate%28216%29'/%3E%3Cellipse cx='0' cy='-23' rx='13' ry='23' transform='rotate%28288%29'/%3E%3C/g%3E%3Ccircle r='7' fill='%23000'/%3E%3C/svg%3E") center / contain no-repeat;
-  -webkit-mask-mode: luminance; mask-mode: luminance;
+.cp-title::after { content: ""; display: block; width: 14cqw; height: 1.6cqw; margin-top: 5cqw; background: currentColor; border-radius: 1cqw; }
+.cp-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 4cqw; }
+.cp-author { font-size: 7.5cqw; font-weight: 600; line-height: 1.3; opacity: .78; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-mark {
+  flex: none; display: grid; place-items: center; width: 12cqw; height: 12cqw; border-radius: 3cqw;
+  background: var(--ink); color: var(--bg); font-style: normal; font-weight: 700; font-size: 7.5cqw;
 }
-/* 題簽 */
-.cp-label {
-  position: absolute; z-index: 1; background: var(--label); color: var(--label-ink);
-  border: 1px solid color-mix(in srgb, var(--deep) 45%, transparent);
-  box-shadow: inset 0 0 0 1.6cqw var(--label), inset 0 0 0 calc(1.6cqw + 1px) color-mix(in srgb, var(--deep) 30%, transparent), 0 1px 2px rgba(0, 0, 0, .08);
-  overflow: hidden;
-}
-.cp-title { display: block; font-weight: 700; line-height: 1.25; letter-spacing: .04em; overflow: hidden; }
-.cover-ph.v .cp-label { top: 9%; left: 14%; height: 60%; max-width: 40cqw; padding: 5cqw 3.5cqw; }
-.cover-ph.v .cp-title { writing-mode: vertical-rl; text-orientation: mixed; font-size: 11cqw; height: 100%; max-width: calc(11cqw * 1.25 * 2); }
-.cover-ph.h .cp-label { top: 9%; left: 14%; right: 9%; padding: 5cqw 5.5cqw; }
-.cover-ph.h .cp-title { font-size: 10cqw; letter-spacing: 0; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
-/* 底部色帶：作者＋印章 */
-.cp-band {
-  position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; height: 17%; padding: 0 7cqw 0 14cqw;
-  display: flex; align-items: center; justify-content: space-between; gap: 4cqw;
-  background: var(--deep); color: color-mix(in srgb, var(--label) 88%, transparent);
-}
-.cp-author { font-size: 7cqw; letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.cp-seal {
-  flex: none; display: grid; place-items: center; width: 12cqw; height: 12cqw; margin-top: -11cqw;
-  background: var(--seal); color: #fff4ec; border-radius: 1.5cqw; font-style: normal; font-weight: 700; font-size: 8cqw;
-  box-shadow: 0 0 0 .6cqw color-mix(in srgb, var(--seal) 40%, transparent); transform: rotate(-6deg);
-}
-/* 很小的縮圖：只留題簽和色帶 */
+/* 很小的縮圖：只留書名與圖形 */
 @container (max-width: 64px) {
-  .cp-author, .cp-seal { display: none; }
-  .cp-label { box-shadow: none; }
-  .cover-ph.v .cp-label { padding: 4cqw 3cqw; }
+  .cp-foot, .cp-title::after { display: none; }
+  .cover-ph { padding: 10cqw; }
 }
 @media (prefers-color-scheme: dark) {
-  .cover { background: hsl(var(--h, 30) 16% 24%); }
+  .cover { background: hsl(var(--h, 30) 22% 26%); }
   .cover-ph {
-    --paper: hsl(var(--h, 30) 18% 30%);
-    --paper-2: hsl(var(--h, 30) 16% 23%);
-    --deep: hsl(var(--h, 30) 22% 12%);
-    --label: hsl(var(--h, 40) 22% 86%);
-    --label-ink: hsl(var(--h, 30) 25% 14%);
-    --seal: #a63c2a;
+    --bg: hsl(var(--h, 30) 24% 27%);
+    --shape: hsl(var(--h, 30) 26% 34%);
+    --ink: hsl(var(--h, 30) 40% 90%);
   }
-  .cover-ph::after { background: hsl(var(--h, 30) 30% 70%); opacity: .1; }
 }
 
 /* 狀態：小圓點＋文字 */

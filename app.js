@@ -55,7 +55,7 @@
   function ensureDemo() {
     if (!demoReady) {
       demoReady = (async () => {
-        await loadScript("demo.js?v=16");
+        await loadScript("demo.js?v=18");
         const code = await (await fetch("apps-script/Code.gs", { cache: "no-cache" })).text();
         window.TsundokuDemo.boot(code);
       })();
@@ -129,21 +129,23 @@
     return h;
   }
 
-  // 沒有封面圖片時的統一書封：題簽（中文直排）＋花紋＋底部色帶與印章，顏色依書名決定
+  // 沒有封面圖片時的統一書封：純色底＋幾何圖形＋粗體書名＋作者＋網站標誌，顏色與圖形依書名決定
   function coverHTML(b) {
     const title = b.title || "（未命名）";
     const author = String(b.authors || "").split(/[、,，]/)[0].trim();
     const img = b.cover
       ? `<img src="${esc(b.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" onload="if(this.naturalWidth<20)this.remove()">`
       : "";
-    const vertical = hasCJK(title) && !/[A-Za-z]{4,}/.test(title);
-    const seal = esc([...(CFG.libraryName || "書")][0]);
-    return `<div class="cover" style="--h:${hue(title)}">
-        <div class="cover-ph ${vertical ? "v" : "h"}" aria-hidden="true">
-          <div class="cp-label"><span class="cp-title">${esc(title)}</span></div>
-          <div class="cp-band"><span class="cp-author">${esc(author)}</span><i class="cp-seal">${seal}</i></div>
+    const h = hue(title);
+    const shape = hue("#" + title) % 3;
+    const mark = esc([...(CFG.libraryName || "書")][0]);
+    return `<div class="cover" style="--h:${h}">
+        <div class="cover-ph" data-shape="${shape}" aria-hidden="true">
+          <span class="cp-title">${esc(title)}</span>
+          <span class="cp-foot"><span class="cp-author">${esc(author)}</span><i class="cp-mark">${mark}</i></span>
         </div>${img}</div>`;
   }
+
 
   // 借出天數：借出當天算 0 天
   function daysSince(date) {
