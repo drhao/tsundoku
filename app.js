@@ -55,7 +55,7 @@
   function ensureDemo() {
     if (!demoReady) {
       demoReady = (async () => {
-        await loadScript("demo.js?v=18");
+        await loadScript("demo.js?v=21");
         const code = await (await fetch("apps-script/Code.gs", { cache: "no-cache" })).text();
         window.TsundokuDemo.boot(code);
       })();
@@ -836,7 +836,8 @@
         let filled = 0;
         for (const [k, val] of Object.entries(meta)) {
           const el = form.elements[k];
-          if (el && !el.value && val) {
+          // 空白欄位補上；原本是英文簡介、查到中文簡介時也換掉
+          if (el && val && (!el.value || (k === "description" && !hasCJK(el.value) && hasCJK(val)))) {
             el.value = val;
             filled++;
           }
@@ -949,8 +950,8 @@
       const hit = items.find((it) =>
         ((it.volumeInfo && it.volumeInfo.industryIdentifiers) || []).some((x) => isbn10to13(x.identifier) === isbn)
       );
-      if (hit) return mapGoogle(hit.volumeInfo, isbn);
-      if (q.startsWith("isbn:") && items.length === 1) return mapGoogle(items[0].volumeInfo, isbn);
+      const pick = hit || (q.startsWith("isbn:") && items.length === 1 ? items[0] : null);
+      if (pick) return { ...mapGoogle(pick.volumeInfo, isbn), gid: pick.id };
     }
     return null;
   }
@@ -986,7 +987,45 @@
       }
     }
     if (zh && (!merged.language || /^zh/i.test(merged.language))) merged.language = isTaiwanIsbn(isbn) ? "zh-TW" : merged.language || "zh";
+    merged.description = cleanDesc(merged.description);
+    // 搜尋結果常常沒有簡介，或只有原文版的英文簡介：再查一次單本書的完整資料
+    if (google && google.gid && (!merged.description || (zh && !hasCJK(merged.description)))) {
+      try {
+        const key = CFG.googleBooksApiKey ? `?key=${encodeURIComponent(CFG.googleBooksApiKey)}` : "";
+        const v = await fetchJSON(`https://www.googleapis.com/books/v1/volumes/${encodeURIComponent(google.gid)}${key}`);
+        const d = cleanDesc(v.volumeInfo && v.volumeInfo.description);
+        if (d && (!merged.description || (zh && hasCJK(d)))) merged.description = d;
+      } catch { /* 查不到就算了 */ }
+    }
+    // 台灣出版的書：Google 給的中文簡介常是簡體字，轉成台灣正體
+    if (isTaiwanIsbn(isbn) && hasCJK(merged.description)) merged.description = await toTaiwanese(merged.description);
+    delete merged.gid;
     return merged.title ? merged : null;
+  }
+
+  // Google 的簡介可能帶 HTML 標籤，轉成純文字
+  function cleanDesc(s) {
+    if (!s) return "";
+    const html = String(s).replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>\s*/gi, "\n");
+    const text = new DOMParser().parseFromString(html, "text/html").body.textContent || "";
+    return text.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+
+  // 簡體轉台灣正體（只轉字形，不改詞彙，避免把「類型」誤轉成「型別」），
+  // 並把夾在中文之間的半形標點改成全形。字典約 1 MB，只在需要時才載入
+  let openccPromise = null;
+  async function toTaiwanese(text) {
+    try {
+      if (!openccPromise) {
+        openccPromise = import("https://cdn.jsdelivr.net/npm/opencc-js@1.4.2/dist/esm/cn2t.js")
+          .then((m) => m.Converter({ from: "cn", to: "tw" }));
+        openccPromise.catch(() => (openccPromise = null));
+      }
+      text = (await openccPromise)(text);
+    } catch { /* 載入失敗就保留原文 */ }
+    const C = "[\\u3400-\\u9fff\\uff01-\\uff5e「」『』（）]";
+    const full = { ",": "，", ".": "。", ";": "；", ":": "：", "?": "？", "!": "！" };
+    return text.replace(new RegExp(`(${C})\\s*([,.;:?!])(?=\\s*(?:${C}|$))\\s*`, "gu"), (_, a, p) => a + full[p]);
   }
 
   // ───────────────────────── 掃碼建檔 ─────────────────────────
@@ -1806,12 +1845,14 @@
         ${list([
           "<b>建檔設定</b>：一次整理一整櫃時，先填好預設擺放位置與標籤，掃到的書都會套用。取消勾選「直接存檔」則每本先讓你確認。",
           "<b>其他輸入方式</b>：拍一張條碼照片、手動輸入 ISBN、批次貼上多個 ISBN，或「手動新增」沒有條碼的書。",
-          "<b>書目來源</b>：Google Books 與 Open Library。中文書優先採用中文資料；查不到中文的作者、出版社會留白，不會填拼音，可以之後再補。",
+          "<b>書目來源</b>：Google Books 與 Open Library。中文書優先採用中文資料；查不到中文的作者、出版社會留白，不會填拼音，可以之後再補。簡體字的簡介會自動轉成繁體。",
+          "<b>簡介</b>：不少台灣出版的書在這兩個資料庫裡沒有簡介，會是空白，可以自己補上。",
           "<b>封面</b>：只有這兩個來源有的封面才會自動帶入，台灣出版的書常常沒有，會顯示成色塊。要加封面可以在編輯時填封面圖片網址。",
           "<b>查不到書目</b>：按「手動填寫」，ISBN 已經幫你帶好。",
         ])}
         <h3>編輯與刪除</h3>
         <p>打開書的詳情頁，最下方有 <b>編輯資料</b>、<b>刪除這本書</b>。擺放位置與備註只有管理員看得到。</p>
+        <p>編輯時按 ISBN 旁的 <b>查書目</b>，會重新查詢並補上空白的欄位（例如簡介）；原本是英文簡介、查到中文簡介時也會換掉。</p>
         <h3>借閱管理</h3>
         ${list([
           "<b>借閱管理</b> 頁可以看所有借出中（含逾期）的書與全部紀錄，並登記歸還、延後 14 天、刪除紀錄。",
