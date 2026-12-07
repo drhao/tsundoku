@@ -55,7 +55,7 @@
   function ensureDemo() {
     if (!demoReady) {
       demoReady = (async () => {
-        await loadScript("demo.js?v=5");
+        await loadScript("demo.js?v=6");
         const code = await (await fetch("apps-script/Code.gs", { cache: "no-cache" })).text();
         window.TsundokuDemo.boot(code);
       })();
@@ -1588,7 +1588,7 @@
     const demoHint = DEMO ? "示範模式的密碼是 <b>demo</b>。" : "";
     view.innerHTML = g
       ? `<section class="narrow login-card">
-          <div class="login-icon" aria-hidden="true">積</div>
+          <div class="login-icon" aria-hidden="true">${esc([...CFG.libraryName][0] || "書")}</div>
           <h1>登入${esc(CFG.libraryName)}</h1>
           <p class="muted">用${domainText()}的 Google 帳號登入，就能借書、還書，並查看自己的借閱紀錄。</p>
           ${signInSlotHTML()}
@@ -1626,6 +1626,7 @@
   async function init() {
     document.title = CFG.libraryName;
     $("#brand-name").textContent = CFG.libraryName;
+    $("#brand-mark").textContent = [...CFG.libraryName][0] || "書";
     if (DEMO) {
       const banner = $("#demo-banner");
       banner.hidden = false;
