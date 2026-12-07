@@ -36,6 +36,7 @@ const LOAN_COLUMNS = [
 const TABLES = {
   books: { sheet: "書籍", columns: BOOK_COLUMNS },
   loans: { sheet: "借閱紀錄", columns: LOAN_COLUMNS },
+  nicknames: { sheet: "暱稱", columns: [["id", "編號"], ["email", "Email"], ["nickname", "暱稱"], ["updated_at", "更新時間"]] },
 };
 const EDITABLE_BOOK_FIELDS = [
   "isbn", "title", "subtitle", "authors", "publisher", "published", "pages", "language",
@@ -77,6 +78,7 @@ const ACTIONS = {
   borrow:     { run: actionBorrow_, write: true },
   myLoans:    { run: actionMyLoans_, member: true },
   returnMine: { run: actionReturnMine_, member: true, write: true },
+  setNickname: { run: actionSetNickname_, member: true, write: true },
   add:        { run: actionAdd_, admin: true, write: true },
   update:     { run: actionUpdate_, admin: true, write: true },
   remove:     { run: actionRemove_, admin: true, write: true },
@@ -219,21 +221,12 @@ function actionGet_(req, ctx) {
   const active = loans.filter(function (l) { return !l.returned_at; })[0];
   const out = { book: bookOut_(book, ctx, active, true) };
   out.book.borrow_count = loans.length;
-  // 借書卡：大家都看得到借還日期；借閱人姓名只有管理員和借閱人本人看得到（loanOut_ 會過濾）
-  let salt = "", used = {}, given = {};
-  out.loans = loans.map(function (l) {
+  // 借書卡：大家都看得到借還日期；真實姓名只有管理員和借閱人本人看得到（loanOut_ 會過濾），
+  // 其他人看到的是暱稱或化名
+  const names = ctx.admin ? [] : cardNames_(book, loans, ctx);
+  out.loans = loans.map(function (l, i) {
     const o = loanOut_(l, ctx);
-    if (!ctx.admin && !o.mine && (l.borrower || l.borrower_email)) {
-      const who = String(l.borrower_email || l.borrower).toLowerCase();
-      if (!given[who]) {
-        salt = salt || aliasSalt_();
-        let i = aliasIndex_(salt + "|" + book.id + "|" + who);
-        for (let n = 0; used[ALIASES_[i]] && n < ALIASES_.length; n++) i = (i + 1) % ALIASES_.length;
-        used[ALIASES_[i]] = true;
-        given[who] = ALIASES_[i];
-      }
-      o.borrower_alias = given[who];
-    }
+    if (!ctx.admin && !o.mine && names[i]) o.borrower_alias = names[i];
     return o;
   }).reverse();
   return out;
@@ -287,7 +280,7 @@ function actionMyLoans_(req, ctx) {
     .filter(function (l) { return l.borrower_email && l.borrower_email === ctx.user.email; })
     .map(function (l) { return withBook_(loanOut_(l, ctx), books[l.book_id]); })
     .reverse();
-  return { loans: loans, selfReturn: selfReturn_() };
+  return { loans: loans, selfReturn: selfReturn_(), card: myNickname_(ctx) };
 }
 
 function actionReturnMine_(req, ctx) {
@@ -411,13 +404,27 @@ function loanOut_(l, ctx) {
   return o;
 }
 
-// 借書卡上給其他人看的化名：同一本書上同一個人固定用同一個化名，換一本書就換一個，
-// 所以沒辦法靠化名串起某個人借過哪些書。用 Script Properties 裡的隨機鹽，別人也算不回去。
-const ALIASES_ = [
-  "王小明", "李小華", "陳大文", "林小美", "張志明", "張三", "李四", "王五", "趙六", "周小強",
-  "吳美玲", "鄭大同", "林阿土", "陳阿花", "王大明", "劉小雲", "許小芳", "楊小寶", "蔡阿嬌", "黃小翠",
-  "郭小涵", "曾小胖", "何小蘭", "江小魚", "高小樹", "宋小書", "葉小葉", "孫小悟", "簡單單", "白小白",
+// ───────────────────────── 借書卡化名與暱稱 ─────────────────────────
+// 借書卡上給其他人看的名字：
+//  - 有設定暱稱的人：每本書都顯示自己取的暱稱（本人選擇公開，暱稱不能重複）。
+//  - 沒設定的人：真實的姓＋隨機的名，例如 陳大文 → 陳小樹。同一本書上同一個人固定用同一個化名，
+//    換一本書就換一個，所以沒辦法靠化名串起某人借過哪些書。用 Script Properties 裡的隨機鹽，別人也算不回去。
+const GIVEN_ALIASES_ = [
+  "小明", "小華", "大文", "小美", "志明", "阿土", "阿花", "小強", "美玲", "大同",
+  "大明", "小雲", "小芳", "小寶", "阿嬌", "小翠", "小涵", "小胖", "小蘭", "小魚",
+  "小樹", "小書", "小葉", "單單", "小白", "小熊", "阿福", "小虎", "小兔", "阿寶",
 ];
+const FALLBACK_SURNAMES_ = ["王", "李", "張", "陳", "林", "黃", "吳", "劉"];
+const COMPOUND_SURNAMES_ = ["歐陽", "司馬", "諸葛", "上官", "司徒", "東方", "皇甫", "長孫", "慕容", "令狐", "夏侯", "張簡", "范姜", "鍾離", "公孫", "端木", "尉遲"];
+const NICKNAME_MAX = 8; // 暱稱「名」的字數上限
+
+// 從真實姓名取出中文姓氏；英文名字等取不出來時回傳空字串
+function surnameOf_(name) {
+  const chars = Array.from(String(name || "").trim());
+  if (!chars.length || !/[\u3400-\u9fff\uf900-\ufaff]/.test(chars[0])) return "";
+  if (chars.length > 2 && COMPOUND_SURNAMES_.indexOf(chars[0] + chars[1]) >= 0) return chars[0] + chars[1];
+  return chars[0];
+}
 function aliasSalt_() {
   const props = PropertiesService.getScriptProperties();
   let salt = props.getProperty("ALIAS_SALT");
@@ -427,9 +434,79 @@ function aliasSalt_() {
   }
   return salt;
 }
-function aliasIndex_(text) {
+function hashIndex_(text, n) {
   const d = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text);
-  return (((d[0] & 255) << 16) | ((d[1] & 255) << 8) | (d[2] & 255)) % ALIASES_.length;
+  return (((d[0] & 255) << 16) | ((d[1] & 255) << 8) | (d[2] & 255)) % n;
+}
+
+// 暱稱工作表是後來加的：舊的試算表沒有這張表時，讀取當作空的，寫入時再建立
+function nicknameTable_(create) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss.getSheetByName(TABLES.nicknames.sheet)) {
+    if (!create) return null;
+    ensureSheet_("nicknames");
+  }
+  return readTable_("nicknames");
+}
+function nicknameMap_() {
+  const t = nicknameTable_(false);
+  const map = {};
+  if (t) t.rows.forEach(function (r) { if (r.email && r.nickname) map[String(r.email).toLowerCase()] = String(r.nickname); });
+  return map;
+}
+
+// 一本書的借書卡：替每筆借閱決定其他人看到的名字
+function cardNames_(book, loans, ctx) {
+  const nick = nicknameMap_();
+  const used = {}, given = {};
+  Object.keys(nick).forEach(function (k) { used[nick[k]] = true; });
+  let salt = "";
+  return loans.map(function (l) {
+    const who = String(l.borrower_email || l.borrower || "").toLowerCase();
+    if (!who) return "";
+    if (l.borrower_email && nick[l.borrower_email]) return nick[l.borrower_email];
+    if (!given[who]) {
+      salt = salt || aliasSalt_();
+      const seed = salt + "|" + book.id + "|" + who;
+      const sur = surnameOf_(l.borrower) || FALLBACK_SURNAMES_[hashIndex_(seed + "|s", FALLBACK_SURNAMES_.length)];
+      let i = hashIndex_(seed, GIVEN_ALIASES_.length);
+      for (let n = 0; used[sur + GIVEN_ALIASES_[i]] && n < GIVEN_ALIASES_.length; n++) i = (i + 1) % GIVEN_ALIASES_.length;
+      given[who] = sur + GIVEN_ALIASES_[i];
+      used[given[who]] = true;
+    }
+    return given[who];
+  });
+}
+
+function myNickname_(ctx) {
+  const map = nicknameMap_();
+  return { nickname: map[ctx.user.email] || "", surname: surnameOf_(ctx.user.name), max: NICKNAME_MAX };
+}
+
+function actionSetNickname_(req, ctx) {
+  if (!ctx.user) throw err_("請先用 Google 帳號登入", "LOGIN_REQUIRED");
+  const surname = surnameOf_(ctx.user.name);
+  const name = String(req.given == null ? "" : req.given).replace(/[\s\u0000-\u001f]+/g, "").trim();
+  const t = nicknameTable_(true);
+  const mine = t.rows.filter(function (r) { return String(r.email).toLowerCase() === ctx.user.email; });
+  if (!name) {
+    // 清空＝改回隨機化名
+    mine.reverse().forEach(function (r) { t.sheet.deleteRow(r._row); });
+    return { nickname: "", surname: surname, max: NICKNAME_MAX };
+  }
+  if (Array.from(name).length > NICKNAME_MAX) throw new Error("暱稱的名最多 " + NICKNAME_MAX + " 個字");
+  if (/[@<>\/\\]|https?:/i.test(name)) throw new Error("暱稱不能包含網址或特殊符號");
+  const full = surname + name;
+  const taken = t.rows.some(function (r) {
+    return String(r.email).toLowerCase() !== ctx.user.email && String(r.nickname) === full;
+  });
+  if (taken) throw new Error("「" + full + "」已經有人用了，換一個吧");
+  if (mine.length) {
+    updateRow_(t, mine[0], { nickname: full, updated_at: now_() });
+  } else {
+    appendRow_(t, { id: nextId_(t), email: ctx.user.email, nickname: full, updated_at: now_() });
+  }
+  return { nickname: full, surname: surname, max: NICKNAME_MAX };
 }
 
 function withBook_(o, b) {
@@ -605,22 +682,24 @@ function jsonOut_(obj) {
  * 第一次使用時執行：建立「書籍」「借閱紀錄」兩個工作表，並產生管理密碼。
  * 重複執行也沒關係，不會清掉已有的資料。更新程式後也請再執行一次，以取得新的授權。
  */
-function setup() {
+function ensureSheet_(name) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  Object.keys(TABLES).forEach(function (name) {
-    const def = TABLES[name];
-    const labels = def.columns.map(function (c) { return c[1]; });
-    let sheet = ss.getSheetByName(def.sheet);
-    if (!sheet) sheet = ss.insertSheet(def.sheet);
-    const existing = (sheet.getDataRange().getValues()[0] || []).map(function (h) { return String(h).trim(); });
-    if (existing.join("") === "") {
-      sheet.getRange(1, 1, sheet.getMaxRows(), labels.length).setNumberFormat("@");
-      sheet.getRange(1, 1, 1, labels.length).setValues([labels]).setFontWeight("bold");
-      sheet.setFrozenRows(1);
-    } else {
-      readTable_(name); // 補上缺少的欄位
-    }
-  });
+  const def = TABLES[name];
+  const labels = def.columns.map(function (c) { return c[1]; });
+  let sheet = ss.getSheetByName(def.sheet);
+  if (!sheet) sheet = ss.insertSheet(def.sheet);
+  const existing = (sheet.getDataRange().getValues()[0] || []).map(function (h) { return String(h).trim(); });
+  if (existing.join("") === "") {
+    sheet.getRange(1, 1, sheet.getMaxRows(), labels.length).setNumberFormat("@");
+    sheet.getRange(1, 1, 1, labels.length).setValues([labels]).setFontWeight("bold");
+    sheet.setFrozenRows(1);
+  } else {
+    readTable_(name); // 補上缺少的欄位
+  }
+}
+
+function setup() {
+  Object.keys(TABLES).forEach(ensureSheet_);
   const props = PropertiesService.getScriptProperties();
   let pw = props.getProperty("ADMIN_PASSWORD");
   if (!pw) {

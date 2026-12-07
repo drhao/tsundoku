@@ -446,6 +446,15 @@ dialog::backdrop { background: rgba(0, 0, 0, .4); backdrop-filter: blur(4px); }
 .loans .empty { grid-column: 1 / -1; }
 .loan-days { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ink); }
 .loan-days::after { content: "・"; font-weight: 400; color: var(--muted); }
+.nick-box { margin: 0 0 28px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.nick-box .section-title { margin: 0 0 4px; }
+.nick-box p { margin: 0; }
+.nick-now { color: var(--ink); }
+.nick-form { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 10px; }
+label.nick-input { display: flex; flex-direction: row; gap: 0; align-items: stretch; font-size: 1rem; flex: 1 1 220px; max-width: 360px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); overflow: hidden; }
+.nick-input:focus-within { border-color: var(--ink-2); }
+.nick-prefix { display: flex; font-size: 1rem; align-items: center; padding: 0 .7em; background: var(--subtle); color: var(--ink); font-weight: 600; border-right: 1px solid var(--line); }
+.nick-input input { flex: 1; min-width: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: none; }
 .mine-head { display: flex; align-items: center; gap: 16px; }
 .mine-head .avatar { width: 52px; height: 52px; font-size: 1.3rem; }
 .mine-head h1 { margin: 0; }

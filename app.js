@@ -55,7 +55,7 @@
   function ensureDemo() {
     if (!demoReady) {
       demoReady = (async () => {
-        await loadScript("demo.js?v=9");
+        await loadScript("demo.js?v=10");
         const code = await (await fetch("apps-script/Code.gs", { cache: "no-cache" })).text();
         window.TsundokuDemo.boot(code);
       })();
@@ -659,7 +659,7 @@
           <thead><tr><th>借出</th>${showWho ? "<th>借閱人</th>" : ""}<th>歸還</th><th>借期</th></tr></thead>
           <tbody>${lines.join("")}</tbody>
         </table>
-        <p class="lib-card-foot">${rows.length ? `共借出 ${rows.length} 次` : "還沒有人借過這本書，來當第一個吧。"}${admin || !rows.length ? "" : "・借閱人是隨機取的化名，保護大家的隱私"}</p>
+        <p class="lib-card-foot">${rows.length ? `共借出 ${rows.length} 次` : "還沒有人借過這本書，來當第一個吧。"}${admin || !rows.length ? "" : "・借閱人顯示的是暱稱或化名，保護大家的隱私"}</p>
       </section>`;
   }
 
@@ -1552,6 +1552,11 @@
       <section class="page-head mine-head">${avatarHTML(u)}<div><h1>我的借閱</h1><p class="muted">${esc(u.name)}・${esc(u.email)}</p></div></section>
       <div id="mine"><p class="muted">載入中…</p></div>`;
     $("#mine").addEventListener("click", onMineClick);
+    $("#mine").addEventListener("submit", (e) => {
+      if (e.target.id !== "nick-form") return;
+      e.preventDefault();
+      saveNickname(e.target.querySelector("button[type=submit]"), e.target.given.value.trim());
+    });
     renderMine();
   }
 
@@ -1581,13 +1586,43 @@
         </div>
       </div>`;
     box.innerHTML = `
+      ${r.card ? `<section class="nick-box" id="nick-box">${nickBoxHTML(r.card)}</section>` : ""}
       <h2 class="section-title">借閱中 <span class="muted">${active.length} 本</span></h2>
       ${active.length ? `<div class="loans">${active.map(card).join("")}</div>` : `<p class="empty">目前沒有借書，<a href="#/">去書庫逛逛</a>吧！</p>`}
       ${!mineSelfReturn && active.length ? `<p class="muted small">還書時請把書交給管理員登記。</p>` : ""}
       ${past.length ? `<h2 class="section-title">借閱紀錄 <span class="muted">${past.length} 筆</span></h2><div class="loans">${past.map(card).join("")}</div>` : ""}`;
   }
 
+  // 借書卡暱稱：姓沿用真實姓氏，只能自訂「名」
+  function nickBoxHTML(c) {
+    const sur = c.surname || "";
+    const given = c.nickname && sur && c.nickname.startsWith(sur) ? c.nickname.slice(sur.length) : c.nickname;
+    return `
+      <div class="nick-head">
+        <h2 class="section-title">借書卡上的名字</h2>
+        <p class="muted small">${c.nickname
+          ? `別人在借書卡上會看到「<b class="nick-now">${esc(c.nickname)}</b>」。`
+          : `還沒設定：每本書的借書卡會顯示不同的化名，例如「${esc(sur || "王")}小樹」。`}</p>
+      </div>
+      <form class="nick-form" id="nick-form">
+        <label class="nick-input">${sur ? `<span class="nick-prefix">${esc(sur)}</span>` : ""}<input name="given" maxlength="${c.max || 8}" value="${esc(given || "")}" placeholder="${sur ? "取個名，例如「愛看書」" : "例如「愛看書的熊」"}" aria-label="暱稱" autocomplete="off"></label>
+        <button type="submit" class="primary">儲存</button>
+        ${c.nickname ? `<button type="button" data-act="nick-clear">改回隨機化名</button>` : ""}
+      </form>
+      <p class="muted small">設定後，你借過的每一本書都會顯示這個名字，別人看得出這些書是同一個人借的。${sur ? "姓會沿用你的真實姓氏，只能自訂名。" : ""}管理員看得到暱稱對應的帳號。</p>`;
+  }
+
+  async function saveNickname(btn, given) {
+    await withBusy(btn, async () => {
+      const c = await call("setNickname", { given });
+      $("#nick-box").innerHTML = nickBoxHTML(c);
+      toast(c.nickname ? `借書卡上的名字改成「${c.nickname}」` : "已改回隨機化名");
+    });
+  }
+
   async function onMineClick(e) {
+    const clear = e.target.closest("[data-act=nick-clear]");
+    if (clear) return saveNickname(clear, "");
     const btn = e.target.closest("[data-act=return-mine]");
     if (!btn) return;
     const id = Number(btn.closest("[data-id]").dataset.id);

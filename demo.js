@@ -214,6 +214,9 @@
         };
         backdate(lend("人類大歷史", "王小明", "wang@" + DEMO_DOMAIN, 14), 9, 5);
         backdate(lend("三體", "陳大文", "chen@" + DEMO_DOMAIN, 14), 23, -9);
+        // 一位同仁自己取了借書卡暱稱
+        const nt = window.nicknameTable_(true);
+        window.appendRow_(nt, { id: window.nextId_(nt), email: "user1@" + DEMO_DOMAIN, nickname: "林愛看書", updated_at: window.now_() });
       }
     },
     async call(body) {
