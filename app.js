@@ -55,7 +55,7 @@
   function ensureDemo() {
     if (!demoReady) {
       demoReady = (async () => {
-        await loadScript("demo.js?v=13");
+        await loadScript("demo.js?v=16");
         const code = await (await fetch("apps-script/Code.gs", { cache: "no-cache" })).text();
         window.TsundokuDemo.boot(code);
       })();
@@ -129,13 +129,20 @@
     return h;
   }
 
+  // 沒有封面圖片時的統一書封：題簽（中文直排）＋花紋＋底部色帶與印章，顏色依書名決定
   function coverHTML(b) {
     const title = b.title || "（未命名）";
-    const author = String(b.authors || "").split(/[、,]/)[0];
+    const author = String(b.authors || "").split(/[、,，]/)[0].trim();
     const img = b.cover
       ? `<img src="${esc(b.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" onload="if(this.naturalWidth<20)this.remove()">`
       : "";
-    return `<div class="cover" style="--h:${hue(title)}"><div class="cover-ph"><span>${esc(title)}</span><small>${esc(author)}</small></div>${img}</div>`;
+    const vertical = hasCJK(title) && !/[A-Za-z]{4,}/.test(title);
+    const seal = esc([...(CFG.libraryName || "書")][0]);
+    return `<div class="cover" style="--h:${hue(title)}">
+        <div class="cover-ph ${vertical ? "v" : "h"}" aria-hidden="true">
+          <div class="cp-label"><span class="cp-title">${esc(title)}</span></div>
+          <div class="cp-band"><span class="cp-author">${esc(author)}</span><i class="cp-seal">${seal}</i></div>
+        </div>${img}</div>`;
   }
 
   // 借出天數：借出當天算 0 天
@@ -1131,7 +1138,7 @@
     }
     ul.innerHTML = items.map((it) => {
       const b = it.book || it.meta || it.dup || { title: "" };
-      const thumb = b.title ? coverHTML(b) : `<div class="cover"><div class="cover-ph"><span>?</span></div></div>`;
+      const thumb = b.title ? coverHTML(b) : coverHTML({ title: "？" });
       let title = b.title ? esc(b.title) : `<span class="muted">ISBN ${esc(it.isbn)}</span>`;
       let msg = "";
       let actions = "";
