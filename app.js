@@ -55,7 +55,7 @@
   function ensureDemo() {
     if (!demoReady) {
       demoReady = (async () => {
-        await loadScript("demo.js?v=10");
+        await loadScript("demo.js?v=11");
         const code = await (await fetch("apps-script/Code.gs", { cache: "no-cache" })).text();
         window.TsundokuDemo.boot(code);
       })();
@@ -659,7 +659,7 @@
           <thead><tr><th>借出</th>${showWho ? "<th>借閱人</th>" : ""}<th>歸還</th><th>借期</th></tr></thead>
           <tbody>${lines.join("")}</tbody>
         </table>
-        <p class="lib-card-foot">${rows.length ? `共借出 ${rows.length} 次` : "還沒有人借過這本書，來當第一個吧。"}${admin || !rows.length ? "" : "・借閱人顯示的是暱稱或化名，保護大家的隱私"}</p>
+        <p class="lib-card-foot">${rows.length ? `共借出 ${rows.length} 次` : "還沒有人借過這本書，來當第一個吧。"}${admin || !rows.length ? "" : "・借閱人顯示的是化名，真實姓名只有管理員看得到"}</p>
       </section>`;
   }
 
@@ -1555,7 +1555,18 @@
     $("#mine").addEventListener("submit", (e) => {
       if (e.target.id !== "nick-form") return;
       e.preventDefault();
-      saveNickname(e.target.querySelector("button[type=submit]"), e.target.given.value.trim());
+      saveNickname(e.target);
+    });
+    $("#mine").addEventListener("change", (e) => {
+      if (e.target.name !== "mode") return;
+      e.target.form.querySelectorAll(".nick-opt").forEach((o) => o.classList.toggle("on", o.contains(e.target)));
+      if (e.target.value === "custom") e.target.form.given.focus();
+    });
+    $("#mine").addEventListener("focusin", (e) => {
+      if (e.target.name === "given") {
+        const r = e.target.form.querySelector("input[value=custom]");
+        if (!r.checked) { r.checked = true; r.dispatchEvent(new Event("change", { bubbles: true })); }
+      }
     });
     renderMine();
   }
@@ -1593,36 +1604,48 @@
       ${past.length ? `<h2 class="section-title">借閱紀錄 <span class="muted">${past.length} 筆</span></h2><div class="loans">${past.map(card).join("")}</div>` : ""}`;
   }
 
-  // 借書卡暱稱：姓沿用真實姓氏，只能自訂「名」
+  // 借書卡上的名字：固定化名／自訂名字／不公開紀錄
   function nickBoxHTML(c) {
     const sur = c.surname || "";
     const given = c.nickname && sur && c.nickname.startsWith(sur) ? c.nickname.slice(sur.length) : c.nickname;
+    const now = c.mode === "private"
+      ? "別人在借書卡上看到的是<b class=\"nick-now\">每本書都不一樣的隨機化名</b>。"
+      : `別人在借書卡上看到你的名字是「<b class="nick-now">${esc(c.mode === "custom" ? c.nickname : c.alias)}</b>」。`;
+    const opt = (mode, title, desc, extra = "") => `
+      <label class="nick-opt ${c.mode === mode ? "on" : ""}">
+        <input type="radio" name="mode" value="${mode}" ${c.mode === mode ? "checked" : ""}>
+        <span class="nick-opt-body"><b>${title}</b><span class="muted small">${desc}</span>${extra}</span>
+      </label>`;
     return `
       <div class="nick-head">
         <h2 class="section-title">借書卡上的名字</h2>
-        <p class="muted small">${c.nickname
-          ? `別人在借書卡上會看到「<b class="nick-now">${esc(c.nickname)}</b>」。`
-          : `還沒設定：每本書的借書卡會顯示不同的化名，例如「${esc(sur || "王")}小樹」。`}</p>
+        <p class="muted small">${now}真實姓名只有管理員看得到。</p>
       </div>
       <form class="nick-form" id="nick-form">
-        <label class="nick-input">${sur ? `<span class="nick-prefix">${esc(sur)}</span>` : ""}<input name="given" maxlength="${c.max || 8}" value="${esc(given || "")}" placeholder="${sur ? "取個名，例如「愛看書」" : "例如「愛看書的熊」"}" aria-label="暱稱" autocomplete="off"></label>
-        <button type="submit" class="primary">儲存</button>
-        ${c.nickname ? `<button type="button" data-act="nick-clear">改回隨機化名</button>` : ""}
-      </form>
-      <p class="muted small">設定後，你借過的每一本書都會顯示這個名字，別人看得出這些書是同一個人借的。${sur ? "姓會沿用你的真實姓氏，只能自訂名。" : ""}管理員看得到暱稱對應的帳號。</p>`;
+        ${opt("alias", `固定化名：${esc(c.alias)}`, "系統幫你取的，每本書都用這個名字。")}
+        ${opt("custom", "自訂名字", `${sur ? "姓沿用你的真實姓氏，名自己取。" : ""}每本書都用這個名字，不能跟別人重複。`,
+          `<span class="nick-input">${sur ? `<span class="nick-prefix">${esc(sur)}</span>` : ""}<input name="given" maxlength="${c.max || 8}" value="${esc(given || "")}" placeholder="${sur ? "例如「書蟲」" : "例如「愛看書的熊」"}" aria-label="自訂名字" autocomplete="off"></span>`)}
+        ${opt("private", "不公開紀錄", "每本書顯示不同的隨機化名，別人看不出哪些書是你借的。")}
+        <div class="row"><button type="submit" class="primary">儲存</button></div>
+      </form>`;
   }
 
-  async function saveNickname(btn, given) {
-    await withBusy(btn, async () => {
-      const c = await call("setNickname", { given });
+  async function saveNickname(form) {
+    const mode = form.mode.value;
+    const given = form.given.value.trim();
+    if (mode === "custom" && !given) {
+      toast("請填寫想顯示的名字", "error");
+      form.given.focus();
+      return;
+    }
+    await withBusy(form.querySelector("button[type=submit]"), async () => {
+      const c = await call("setNickname", { mode, given });
       $("#nick-box").innerHTML = nickBoxHTML(c);
-      toast(c.nickname ? `借書卡上的名字改成「${c.nickname}」` : "已改回隨機化名");
+      toast(c.mode === "private" ? "已設為不公開紀錄" : `借書卡上的名字改成「${c.mode === "custom" ? c.nickname : c.alias}」`);
     });
   }
 
   async function onMineClick(e) {
-    const clear = e.target.closest("[data-act=nick-clear]");
-    if (clear) return saveNickname(clear, "");
     const btn = e.target.closest("[data-act=return-mine]");
     if (!btn) return;
     const id = Number(btn.closest("[data-id]").dataset.id);
