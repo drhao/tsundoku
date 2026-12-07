@@ -64,6 +64,7 @@ window.TSUNDOKU_CONFIG = {
   apiUrl: "https://script.google.com/macros/s/……/exec",  // 第 2 步的網址
   libraryName: "小明的藏書庫",                               // 網站名稱
   googleBooksApiKey: "AIza……",                              // 第 3 步的金鑰
+  pickupNote: "網站登記完成後，請到 3 樓書架拿書。",          // 借書時的取書提醒（選填）
 };
 ```
 

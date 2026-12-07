@@ -3,13 +3,14 @@
   "use strict";
 
   const CFG = Object.assign(
-    { apiUrl: "", libraryName: "我的藏書庫", tagline: "", googleBooksApiKey: "" },
+    { apiUrl: "", libraryName: "我的藏書庫", tagline: "", googleBooksApiKey: "", pickupNote: "" },
     window.TSUNDOKU_CONFIG || {}
   );
   const DEMO = !CFG.apiUrl || new URLSearchParams(location.search).has("demo");
   const LS = {
     key: "tsundoku_admin_key", me: "tsundoku_me", prefs: "tsundoku_scan_prefs",
     token: "tsundoku_id_token", signedIn: "tsundoku_signed_in", view: "tsundoku_view",
+    cache: "tsundoku_cache_v1",
   };
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -21,6 +22,7 @@
     info: { admin: false, loanDays: 30, user: null, auth: { mode: "none" } },
     books: [],
     booksLoaded: false,
+    booksStale: false,
     booksError: "",
     q: "",
     filter: "all",
@@ -55,7 +57,7 @@
   function ensureDemo() {
     if (!demoReady) {
       demoReady = (async () => {
-        await loadScript("demo.js?v=21");
+        await loadScript("demo.js?v=22");
         const code = await (await fetch("apps-script/Code.gs", { cache: "no-cache" })).text();
         window.TsundokuDemo.boot(code);
       })();
@@ -63,7 +65,53 @@
     return demoReady;
   }
 
+  // ── 加速：Apps Script 每次請求約 2～3 秒，所以讀取的結果先記在記憶體，
+  //    下次先顯示記住的資料、背景再更新；任何寫入動作都會清掉記憶。
+  const READ_ACTIONS = new Set(["info", "list", "get", "myLoans", "loans"]);
+  const memo = new Map();
+  async function cachedCall(action, payload, draw) {
+    const k = action + JSON.stringify(payload || {});
+    const hit = memo.get(k);
+    if (hit) draw(hit, true);
+    let fresh;
+    try {
+      fresh = await call(action, payload);
+    } catch (e) {
+      if (hit) { toast(e.message, "error"); return; }
+      throw e;
+    }
+    memo.set(k, fresh);
+    if (!hit || JSON.stringify(hit) !== JSON.stringify(fresh)) draw(fresh, false);
+  }
+
+  // 書單與基本資訊存在這台裝置，下次打開網站先顯示，背景再更新
+  const whoAmI = () => (state.info.user ? state.info.user.email : state.info.admin ? "admin" : "guest");
+  function saveCache() {
+    try {
+      localStorage.setItem(LS.cache, JSON.stringify({
+        api: CFG.apiUrl, demo: DEMO, who: whoAmI(), at: Date.now(),
+        info: state.info, books: state.books,
+      }));
+    } catch { /* 空間不足就算了 */ }
+  }
+  function readCache() {
+    try {
+      const c = JSON.parse(localStorage.getItem(LS.cache));
+      if (!c || c.api !== CFG.apiUrl || c.demo !== DEMO || !Array.isArray(c.books)) return null;
+      // 登入身分的快取，只在這台裝置還維持登入狀態時使用
+      if (c.who !== "guest" && !localStorage.getItem(LS.signedIn) && !localStorage.getItem(LS.key)) return null;
+      return c;
+    } catch {
+      return null;
+    }
+  }
+  function forgetCache() {
+    localStorage.removeItem(LS.cache);
+    memo.clear();
+  }
+
   async function call(action, payload = {}) {
+    if (!READ_ACTIONS.has(action)) memo.clear();
     const body = { action, ...payload };
     const key = localStorage.getItem(LS.key);
     if (key) body.key = key;
@@ -100,11 +148,22 @@
     return data;
   }
 
-  async function loadBooks() {
-    const r = await call("list");
-    state.books = r.books;
-    state.booksLoaded = true;
+  // 同時間只送一個書單請求，重複呼叫會共用同一個
+  let booksInflight = null;
+  function loadBooks() {
+    if (!booksInflight) {
+      booksInflight = call("list")
+        .then((r) => {
+          state.books = r.books;
+          state.booksLoaded = true;
+          state.booksStale = false;
+          saveCache();
+        })
+        .finally(() => (booksInflight = null));
+    }
+    return booksInflight;
   }
+  const markBooksStale = () => (state.booksStale = true);
 
   // ───────────────────────── 小工具 ─────────────────────────
 
@@ -332,8 +391,10 @@
       state.tag = state.tag === b.dataset.tag ? "" : b.dataset.tag;
       renderGrid();
     });
-    if (state.booksLoaded) renderAll();
-    else {
+    if (state.booksLoaded) {
+      renderAll();
+      if (state.booksStale) refreshBooks();
+    } else {
       renderHero();
       $("#grid").innerHTML = Array.from({ length: 10 }, () => `<div class="card skeleton"><div class="cover"></div><div class="card-body"><div class="bar"></div><div class="bar short"></div></div></div>`).join("");
       refreshBooks();
@@ -506,12 +567,22 @@
   async function openBook(id) {
     const seq = ++openSeq;
     state.openBookId = id;
-    const cached = state.books.find((b) => b.id === id);
-    openModal(cached ? bookHTML(cached, null, true) : `<p class="muted pad">載入中…</p>`, { wide: true });
+    const listed = state.books.find((b) => b.id === id);
+    const key = "get" + JSON.stringify({ id });
+    // 沒看過這本書：先用書單裡的資料畫出來（可以直接借），簡介和借書卡等後端回來再補
+    let shown = false;
+    if (!memo.has(key)) {
+      if (listed) {
+        renderBook(listed, undefined);
+        shown = true;
+      } else openModal(`<p class="muted pad">載入中…</p>`, { wide: true });
+    }
     try {
-      const r = await call("get", { id });
-      if (seq !== openSeq || !dlg.open) return;
-      renderBook(r.book, r.loans);
+      await cachedCall("get", { id }, (r) => {
+        if (seq !== openSeq || !dlg.open) return;
+        renderBook(r.book, r.loans, { update: shown });
+        shown = true;
+      });
     } catch (e) {
       if (seq !== openSeq) return;
       if (/^(LOGIN_REQUIRED|AUTH_)/.test(e.code || "")) {
@@ -554,7 +625,7 @@
       ${meta ? `<dl class="meta-grid">${meta}</dl>` : ""}
       ${desc ? `<details class="desc" ${desc.length < 280 ? "open" : ""}><summary>內容簡介</summary><p>${esc(desc)}</p></details>` : ""}
       <div class="loan-box" id="loan-box">${loading ? `<p class="muted">載入中…</p>` : loanBoxHTML(b)}</div>
-      ${!loading && loans ? libraryCardHTML(b, loans) : ""}
+      ${!loading && loans ? libraryCardHTML(b, loans) : !loading && loans === undefined ? `<p class="muted small card-loading">借書卡載入中…</p>` : ""}
       ${admin && !loading ? adminBoxHTML() : ""}
       ${relatedHTML(b)}`;
   }
@@ -585,6 +656,7 @@
           <label>預計歸還日<input name="due_date" type="date" min="${today()}" max="${isoDate(365)}" value="${isoDate(state.info.loanDays || 30)}"></label>
           <label>備註<input name="note" maxlength="200" placeholder="選填"></label>
         </div>
+        ${CFG.pickupNote ? `<p class="pickup-note">${esc(CFG.pickupNote)}</p>` : ""}
         <button type="submit" class="primary">確認借閱</button>
       </form>`;
   }
@@ -683,10 +755,21 @@
       </div>`;
   }
 
-  function renderBook(b, loans) {
+  // update：畫面上已經有這本書（例如先用書單資料畫的），更新時保留捲動位置；
+  // 借閱狀態沒變的話，借書區塊整個保留，正在填的表單不會被清掉
+  function renderBook(b, loans, { update = false } = {}) {
+    const loanSig = JSON.stringify([b.id, b.loan, b.lendable]);
+    const oldBox = update ? $("#loan-box") : null;
+    const keepBox = oldBox && oldBox.dataset.sig === loanSig ? oldBox : null;
+    const scroll = update ? $("#modal-body").scrollTop : 0;
     const body = openModal(bookHTML(b, loans, false), { wide: true });
-    mountSignIn(body);
-    const form = $("#borrow-form", body);
+    if (update) body.scrollTop = scroll;
+    if (keepBox) {
+      $("#loan-box", body).replaceWith(keepBox);
+    }
+    $("#loan-box", body).dataset.sig = loanSig;
+    if (!keepBox) mountSignIn(body);
+    const form = keepBox ? null : $("#borrow-form", body);
     if (form) {
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -707,7 +790,7 @@
           } else {
             const badge = $(".detail-info .badge", body);
             if (badge) { badge.className = state.info.user ? "badge mine" : "badge out"; badge.textContent = state.info.user ? "你借的・今天" : "今天借出"; }
-            $("#loan-box", body).innerHTML = `<div class="success-box"><div class="big-check">✓</div><p><b>借閱登記完成！</b></p><p>請在 <b>${esc(r.loan.due_date)}</b> 前歸還《${esc(b.title)}》。</p>${state.info.user ? `<p class="small"><a href="#/mine">查看我的借閱</a></p>` : ""}</div>`;
+            $("#loan-box", body).innerHTML = `<div class="success-box"><div class="big-check">✓</div><p><b>借閱登記完成！</b></p><p>請在 <b>${esc(r.loan.due_date)}</b> 前歸還《${esc(b.title)}》。</p>${CFG.pickupNote ? `<p class="pickup-note">${esc(CFG.pickupNote)}</p>` : ""}${state.info.user ? `<p class="small"><a href="#/mine">查看我的借閱</a></p>` : ""}</div>`;
           }
         } catch (err) {
           toast(err.message, "error");
@@ -1110,7 +1193,7 @@
     });
     $("#scan-list").addEventListener("click", onScanListClick);
     renderScanList();
-    if (!state.booksLoaded) loadBooks().catch(() => {});
+    if (!state.booksLoaded || state.booksStale) loadBooks().catch(() => {});
   }
 
   function addScanItem(item) {
@@ -1422,15 +1505,17 @@
   let loansCache = [];
   async function renderLoans() {
     document.querySelectorAll("#loan-tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === state.loansTab));
-    const box = $("#loans");
-    let r;
+    const tab = state.loansTab;
     try {
-      r = await call("loans", { status: state.loansTab });
+      await cachedCall("loans", { status: tab }, (r) => {
+        if (state.current === "loans" && state.loansTab === tab) drawLoans(r);
+      });
     } catch (e) {
-      box.innerHTML = `<p class="error">${esc(e.message)}</p>`;
-      return;
+      $("#loans").innerHTML = `<p class="error">${esc(e.message)}</p>`;
     }
-    if (state.current !== "loans") return;
+  }
+  function drawLoans(r) {
+    const box = $("#loans");
     loansCache = r.loans;
     const active = r.loans.filter((l) => !l.returned_at);
     const overdue = active.filter((l) => l.overdue).length;
@@ -1475,7 +1560,7 @@
         if (!confirm("確定刪除這筆借閱紀錄？")) return;
         await call("removeLoan", { id });
       }
-      state.booksLoaded = false;
+      markBooksStale();
       loadBooks().catch(() => {});
       await renderLoans();
     });
@@ -1508,6 +1593,7 @@
   }
   function handleAuthFailure() {
     clearIdToken();
+    memo.clear();
     if (state.info.user) {
       state.info.user = null;
       state.info.admin = false;
@@ -1594,7 +1680,9 @@
       clearIdToken();
       state.info.user = null;
     }
-    state.booksLoaded = false;
+    memo.clear();
+    markBooksStale();
+    saveCache();
     renderNav();
     if (state.current === "library") refreshBooks();
   }
@@ -1606,7 +1694,9 @@
     if (window.google && window.google.accounts && window.google.accounts.id) window.google.accounts.id.disableAutoSelect();
     state.info.admin = false;
     state.info.user = null;
+    state.books = [];
     state.booksLoaded = false;
+    forgetCache();
     state.scanItems = [];
     stopCamera();
     toast("已登出");
@@ -1646,15 +1736,14 @@
   }
 
   async function renderMine() {
-    const box = $("#mine");
-    let r;
     try {
-      r = await call("myLoans");
+      await cachedCall("myLoans", {}, (r) => { if (state.current === "mine") drawMine(r); });
     } catch (e) {
-      box.innerHTML = `<p class="error">${esc(e.message)}</p>`;
-      return;
+      $("#mine").innerHTML = `<p class="error">${esc(e.message)}</p>`;
     }
-    if (state.current !== "mine") return;
+  }
+  function drawMine(r) {
+    const box = $("#mine");
     mineCache = r.loans;
     mineSelfReturn = r.selfReturn !== false;
     const active = r.loans.filter((l) => !l.returned_at);
@@ -1727,7 +1816,7 @@
     await withBusy(btn, async () => {
       await call("returnMine", { id });
       toast(`已歸還《${loan ? loan.book_title : ""}》，謝謝！`);
-      state.booksLoaded = false;
+      markBooksStale();
       await renderMine();
     });
   }
@@ -1780,7 +1869,7 @@
           `按右上角的 <b>登入</b>，選 ${esc(dom)} 的 Google 帳號。`,
           "點想借的書，打開詳情頁。",
           `確認 <b>預計歸還日</b>（預設 ${days} 天後，可以修改），需要的話填個備註，按 <b>確認借閱</b>。`,
-          "看到「借閱登記完成」就可以把書帶走了。",
+          CFG.pickupNote ? `看到「借閱登記完成」後，<b>${esc(CFG.pickupNote.replace(/^網站登記完成後，?/, ""))}</b>` : "看到「借閱登記完成」就可以把書帶走了。",
         ])}
         ${list([
           "借書人的姓名與 Email 會從 Google 帳號自動帶入，不用自己填。",
@@ -1790,7 +1879,7 @@
         ${steps([
           "點想借的書，打開詳情頁。",
           `填上 <b>你的名字</b> 與聯絡方式，確認 <b>預計歸還日</b>（預設 ${days} 天後），按 <b>確認借閱</b>。`,
-          "看到「借閱登記完成」就可以把書帶走了。",
+          CFG.pickupNote ? `看到「借閱登記完成」後，<b>${esc(CFG.pickupNote.replace(/^網站登記完成後，?/, ""))}</b>` : "看到「借閱登記完成」就可以把書帶走了。",
         ])}`],
 
       ["return", "還書與續借", `
@@ -1969,7 +2058,8 @@
         await call("login", { password: form.pw.value });
         localStorage.setItem(LS.key, form.pw.value);
         state.info.admin = true;
-        state.booksLoaded = false;
+        memo.clear();
+        markBooksStale();
         toast("已用管理密碼登入");
         location.hash = "#/add";
       } catch (err) {
@@ -1998,21 +2088,51 @@
         window.TsundokuDemo.reset();
       });
     }
+    // 書單和基本資訊同時要；有上次的快取就先顯示，不用等後端
+    const cached = readCache();
+    const infoP = call("info");
+    const booksP = loadBooks();
+    booksP.catch(() => {});
+    if (cached) {
+      state.info = { ...state.info, ...cached.info };
+      state.books = cached.books;
+      state.booksLoaded = true;
+      state.booksStale = true;
+      window.addEventListener("hashchange", router);
+      router();
+    }
+    let info;
     try {
-      const info = await call("info");
-      state.info = { ...state.info, ...info };
-      if (info.authError) clearIdToken();
-      if (!info.admin && localStorage.getItem(LS.key)) localStorage.removeItem(LS.key);
+      info = await infoP;
     } catch (e) {
+      if (cached) {
+        toast(e.message, "error");
+        return;
+      }
       view.innerHTML = `<section class="narrow"><h1>無法連線</h1><p class="error">${esc(e.message)}</p><p class="muted">請確認 config.js 中的 apiUrl 是否正確，以及 Apps Script 是否已部署。</p></section>`;
       return;
     }
+    const before = cached ? JSON.stringify([cached.info.admin, cached.info.user && cached.info.user.email]) : "";
+    state.info = { ...state.info, ...info };
+    if (!("user" in info)) state.info.user = null;
+    if (info.authError) clearIdToken();
+    if (!info.admin && localStorage.getItem(LS.key)) localStorage.removeItem(LS.key);
     // 之前登入過、憑證過期了：在背景試著自動重新登入
     if (googleMode() && !DEMO && !state.info.user && localStorage.getItem(LS.signedIn)) {
       loadGis().then(() => window.google.accounts.id.prompt()).catch(() => {});
     }
-    window.addEventListener("hashchange", router);
-    router();
+    if (!cached) {
+      window.addEventListener("hashchange", router);
+      router();
+    } else if (before !== JSON.stringify([state.info.admin, state.info.user && state.info.user.email])) {
+      // 身分變了（例如登入過期）：重畫目前頁面
+      memo.clear();
+      router();
+    } else {
+      renderNav();
+    }
+    booksP.then(() => { if (state.current === "library") renderAll(); }, () => {});
+    saveCache();
   }
 
   init();

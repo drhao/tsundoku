@@ -351,7 +351,15 @@ dialog::backdrop { background: rgba(0, 0, 0, .4); backdrop-filter: blur(4px); }
 .admin-box { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); }
 .admin-box .row { margin: 0; }
 
+.pickup-note {
+  margin: 4px 0 14px; padding: 10px 12px; border-radius: 10px; font-size: .9rem; line-height: 1.6;
+  background: color-mix(in srgb, var(--brand) 9%, var(--surface)); color: var(--ink-2);
+  border: 1px solid color-mix(in srgb, var(--brand) 25%, var(--line));
+}
+.success-box .pickup-note { margin: 12px 0 4px; text-align: left; }
+
 /* 借書卡 */
+.card-loading { margin: 24px 0 0; }
 .lib-card {
   margin-top: 24px; padding: 14px 18px 10px;
   background: var(--paper); color: var(--paper-ink);
