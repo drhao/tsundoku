@@ -14,6 +14,11 @@
   --out: #d97706;
   --warn: #dc2626;
   --mine: #2563eb;
+  --paper: #fbf7ee;
+  --paper-line: #e6dcc6;
+  --paper-ink: #3b3428;
+  --stamp: #2f4f9a;
+  --stamp-ret: #b2412e;
   --radius: 12px;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, .06);
   --shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 6px 16px rgba(0, 0, 0, .06);
@@ -36,6 +41,11 @@
     --out: #fbbf24;
     --warn: #f87171;
     --mine: #60a5fa;
+    --paper: #1b1914;
+    --paper-line: #353025;
+    --paper-ink: #e9e1cf;
+    --stamp: #8fb0ff;
+    --stamp-ret: #f2907c;
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
     --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 6px 16px rgba(0, 0, 0, .3);
     color-scheme: dark;
@@ -310,8 +320,41 @@ dialog::backdrop { background: rgba(0, 0, 0, .4); backdrop-filter: blur(4px); }
 .success-box a { color: var(--brand); }
 .big-check { width: 44px; height: 44px; border-radius: 50%; background: var(--ok); color: #fff; display: grid; place-items: center; font-size: 1.4rem; margin: 0 auto 10px; }
 .admin-box { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); }
-.history { list-style: none; padding: 0; margin: 0 0 14px; font-size: .9rem; }
-.history li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.admin-box .row { margin: 0; }
+
+/* 借書卡 */
+.lib-card {
+  margin-top: 24px; padding: 14px 18px 10px;
+  background: var(--paper); color: var(--paper-ink);
+  border: 1px solid var(--paper-line); border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.lib-card-head { display: flex; justify-content: space-between; align-items: baseline; }
+.lib-card-name { font-weight: 700; letter-spacing: .4em; font-size: .95rem; }
+.lib-card-no { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .8rem; opacity: .7; }
+.lib-card-title {
+  margin: 6px 0 0; padding-bottom: 8px; border-bottom: 3px double var(--paper-line);
+  font-size: .95rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lib-card-title span { margin-left: .8em; font-weight: 400; opacity: .7; font-size: .85rem; }
+.lib-card table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.lib-card th { text-align: left; font-weight: 500; font-size: .75rem; opacity: .65; padding: 8px 6px 4px; border-bottom: 1px solid var(--paper-line); }
+.lib-card td { height: 32px; padding: 0 6px; border-bottom: 1px solid var(--paper-line); white-space: nowrap; }
+.lib-card th + th, .lib-card td + td { border-left: 1px solid var(--paper-line); }
+.lib-card .stamp { font-family: ui-monospace, "SF Mono", Menlo, monospace; color: var(--stamp); letter-spacing: .02em; }
+.lib-card .stamp.ret { color: var(--stamp-ret); }
+.lib-card .who { overflow: hidden; text-overflow: ellipsis; max-width: 8em; }
+.lib-card .kept { width: 1%; }
+.lib-card tr.me td { background: color-mix(in srgb, var(--mine) 8%, transparent); }
+.card-me { margin-left: 6px; padding: 0 .4em; border-radius: 4px; font-family: var(--font); font-size: .72rem; color: var(--mine); border: 1px solid currentColor; }
+.out-text { color: var(--out); }
+.overdue-text { color: var(--warn); }
+.lib-card-foot { margin: 8px 0 0; font-size: .75rem; opacity: .65; }
+@media (max-width: 520px) {
+  .lib-card { padding: 12px 12px 8px; }
+  .lib-card td, .lib-card th { padding-left: 4px; padding-right: 4px; }
+  .lib-card table { font-size: .8rem; }
+}
 .related { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); }
 .related h3 { margin-bottom: 6px; }
 

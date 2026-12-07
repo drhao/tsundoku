@@ -219,7 +219,8 @@ function actionGet_(req, ctx) {
   const active = loans.filter(function (l) { return !l.returned_at; })[0];
   const out = { book: bookOut_(book, ctx, active, true) };
   out.book.borrow_count = loans.length;
-  if (ctx.admin) out.loans = loans.map(function (l) { return loanOut_(l, ctx); }).reverse();
+  // 借書卡：大家都看得到借還日期；借閱人姓名只有管理員和借閱人本人看得到（loanOut_ 會過濾）
+  out.loans = loans.map(function (l) { return loanOut_(l, ctx); }).reverse();
   return out;
 }
 

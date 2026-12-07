@@ -193,10 +193,18 @@
         const lend = (title, who, email, days) =>
           rpc({ action: "borrow", key: DEMO_PASSWORD, id: byTitle(title), borrower: who, contact: email, due_date: dueIn(days) });
         // 幾筆借閱紀錄，讓「熱門借閱」有東西可以顯示
-        [["被討厭的勇氣", 5], ["原子習慣", 4], ["三體", 3]].forEach(([t, n]) => {
+        // 過去的借閱分散在前幾個月，借書卡上才有真實的日期
+        const people = ["林怡君", "張志豪", "黃淑芬", "李建宏", "吳佩珊"];
+        [["被討厭的勇氣", 5], ["原子習慣", 4], ["三體", 3]].forEach(([t, n], k) => {
           for (let i = 0; i < n; i++) {
-            const r = lend(t, "同事" + (i + 1), `colleague${i + 1}@${DEMO_DOMAIN}`, 14);
+            const who = people[(i + k) % people.length];
+            const r = lend(t, who, `user${(i + k) % people.length + 1}@${DEMO_DOMAIN}`, 14);
             rpc({ action: "returnLoan", key: DEMO_PASSWORD, id: r.loan.id });
+            const start = 40 + (n - i) * 35 + k * 7, len = 8 + ((i * 7 + k * 5) % 20);
+            const t2 = window.readTable_("loans");
+            window.updateRow_(t2, window.findRow_(t2, r.loan.id, ""), {
+              borrowed_at: dueIn(-start), due_date: dueIn(-start + 14), returned_at: dueIn(-start + len),
+            });
           }
         });
         // 目前借出中的書：把借出日往前調，才看得出「已借出幾天」和逾期

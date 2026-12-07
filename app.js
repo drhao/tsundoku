@@ -55,7 +55,7 @@
   function ensureDemo() {
     if (!demoReady) {
       demoReady = (async () => {
-        await loadScript("demo.js?v=6");
+        await loadScript("demo.js?v=7");
         const code = await (await fetch("apps-script/Code.gs", { cache: "no-cache" })).text();
         window.TsundokuDemo.boot(code);
       })();
@@ -500,7 +500,7 @@
     try {
       const r = await call("get", { id });
       if (seq !== openSeq || !dlg.open) return;
-      renderBook(r.book, r.loans || []);
+      renderBook(r.book, r.loans);
     } catch (e) {
       if (seq !== openSeq) return;
       if (/^(LOGIN_REQUIRED|AUTH_)/.test(e.code || "")) {
@@ -543,7 +543,8 @@
       ${meta ? `<dl class="meta-grid">${meta}</dl>` : ""}
       ${desc ? `<details class="desc" ${desc.length < 280 ? "open" : ""}><summary>內容簡介</summary><p>${esc(desc)}</p></details>` : ""}
       <div class="loan-box" id="loan-box">${loading ? `<p class="muted">載入中…</p>` : loanBoxHTML(b)}</div>
-      ${admin && !loading ? adminBoxHTML(b, loans) : ""}
+      ${!loading && loans ? libraryCardHTML(b, loans) : ""}
+      ${admin && !loading ? adminBoxHTML() : ""}
       ${relatedHTML(b)}`;
   }
 
@@ -629,14 +630,41 @@
     );
   }
 
-  function adminBoxHTML(b, loans) {
-    const history = (loans || []).length
-      ? `<ul class="history">${loans
-          .map((l) => `<li><span>${esc(l.borrower)}</span><span class="muted">${esc(l.borrowed_at)} → ${l.returned_at ? esc(l.returned_at) : `<b>${l.overdue ? "逾期中" : "借出中"}</b>`}</span></li>`)
-          .join("")}</ul>`
-      : `<p class="muted">還沒有借閱紀錄。</p>`;
+  // 借書卡：像書後口袋裡的那張卡，由舊到新一行一行往下蓋章
+  function libraryCardHTML(b, loans) {
+    const admin = state.info.admin;
+    const stamp = (d) => esc(String(d || "").slice(0, 10).replace(/-/g, "."));
+    const kept = (l) => {
+      if (!l.returned_at) {
+        const n = daysSince(l.borrowed_at);
+        return `<span class="${l.overdue ? "overdue-text" : "out-text"}">${l.overdue ? "逾期中" : "借出中"}${n ? `・${n} 天` : ""}</span>`;
+      }
+      const a = daysSince(l.borrowed_at), z = daysSince(l.returned_at);
+      return a == null || z == null ? "" : `${Math.max(0, a - z)} 天`;
+    };
+    const rows = [...loans].sort((p, q) => String(p.borrowed_at).localeCompare(String(q.borrowed_at)) || p.id - q.id);
+    const cols = admin ? 4 : 3;
+    const lines = rows.map((l) => `<tr class="${l.mine ? "me" : ""}">
+        <td class="stamp">${stamp(l.borrowed_at)}${!admin && l.mine ? `<span class="card-me">你</span>` : ""}</td>
+        ${admin ? `<td class="who">${esc(l.borrower || "")}</td>` : ""}
+        <td class="stamp ret">${l.returned_at ? stamp(l.returned_at) : ""}</td>
+        <td class="kept">${kept(l)}</td>
+      </tr>`);
+    const blank = `<tr class="blank">${"<td></td>".repeat(cols)}</tr>`;
+    while (lines.length < Math.max(5, rows.length + 1)) lines.push(blank);
+    return `<section class="lib-card" aria-label="借書卡">
+        <header class="lib-card-head"><span class="lib-card-name">借書卡</span><span class="lib-card-no">No. ${String(b.id).padStart(4, "0")}</span></header>
+        <div class="lib-card-title">${esc(b.title)}${b.authors ? `<span>${esc(splitList(b.authors)[0])}</span>` : ""}</div>
+        <table>
+          <thead><tr><th>借出</th>${admin ? "<th>借閱人</th>" : ""}<th>歸還</th><th>借期</th></tr></thead>
+          <tbody>${lines.join("")}</tbody>
+        </table>
+        <p class="lib-card-foot">${rows.length ? `共借出 ${rows.length} 次` : "還沒有人借過這本書，來當第一個吧。"}${admin ? "" : "・借閱人姓名只有管理員看得到"}</p>
+      </section>`;
+  }
+
+  function adminBoxHTML() {
     return `<div class="admin-box">
-        <h3>借閱紀錄</h3>${history}
         <div class="row">
           <button type="button" data-act="edit">編輯資料</button>
           <button type="button" class="danger" data-act="delete">刪除這本書</button>
