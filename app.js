@@ -55,7 +55,7 @@
   function ensureDemo() {
     if (!demoReady) {
       demoReady = (async () => {
-        await loadScript("demo.js?v=11");
+        await loadScript("demo.js?v=13");
         const code = await (await fetch("apps-script/Code.gs", { cache: "no-cache" })).text();
         window.TsundokuDemo.boot(code);
       })();
@@ -214,6 +214,7 @@
     let html = link("#/", "書庫", "library");
     if (user) html += link("#/mine", "我的借閱", "mine");
     if (admin) html += link("#/add", "掃碼建檔", "add") + link("#/loans", "借閱管理", "loans");
+    html += link("#/help", "說明", "help");
     if (user) {
       html += `<button type="button" class="user-chip" id="logout" title="${esc(user.email)}">${avatarHTML(user)}<span>登出</span></button>`;
     } else if (admin) {
@@ -248,6 +249,7 @@
       else if (page === "loans") showLoans();
       else if (page === "mine") showMine();
       else if (page === "login") showLogin();
+      else if (page === "help") { if (showHelp(arg)) { renderNav(); return; } }
       else showLibrary();
       window.scrollTo(0, 0);
     }
@@ -519,7 +521,7 @@
     const st = statusOf(b);
     const rows = [
       ["出版社", b.publisher], ["出版日期", b.published], ["頁數", b.pages],
-      ["ISBN", b.isbn], ["語言", b.language],
+      ["ISBN", b.isbn], ["語言", langLabel(b)],
     ];
     if (b.borrow_count) rows.push(["借閱次數", `${b.borrow_count} 次`]);
     if (admin) rows.push(["擺放位置", b.location], ["備註", b.notes]);
@@ -881,6 +883,17 @@
     }
     return null;
   }
+  const hasCJK = (s) => /[\u3400-\u9fff\uf900-\ufaff]/.test(String(s || ""));
+  const isTaiwanIsbn = (isbn) => /^978(957|986|626)/.test(String(isbn || ""));
+  const LANG_NAMES = { "zh-tw": "中文（繁體）", "zh-hant": "中文（繁體）", "zh-cn": "中文（簡體）", "zh-hans": "中文（簡體）", zh: "中文", en: "英文", ja: "日文", ko: "韓文", fr: "法文", de: "德文", es: "西班牙文" };
+  // Google Books 常把台灣出版的書標成 zh-CN，台灣的 ISBN 一律當繁體中文
+  function langLabel(b) {
+    const l = String(b.language || "").trim();
+    if (!l) return "";
+    if (/^zh/i.test(l) && isTaiwanIsbn(b.isbn)) return "中文（繁體）";
+    return LANG_NAMES[l.toLowerCase()] || l;
+  }
+
   function isbn10to13(s) {
     s = String(s || "").replace(/[^0-9Xx]/g, "");
     if (s.length !== 10) return s;
@@ -944,13 +957,26 @@
       cover: (b.cover && (b.cover.medium || b.cover.large)) || "",
     };
   }
+  // 書目以中文為優先：中文書的書名、作者、出版社優先採用有中文字的資料；
+  // Open Library 給的拼音（例如 Jingyi Liu、Yuan zhao）寧可留白，不要填進去
   async function lookupMeta(isbn) {
-    const results = await Promise.all([fromGoogle(isbn).catch(() => null), fromOpenLibrary(isbn).catch(() => null)]);
+    const [google, ol] = await Promise.all([fromGoogle(isbn).catch(() => null), fromOpenLibrary(isbn).catch(() => null)]);
+    const results = [google, ol].filter(Boolean);
+    if (!results.length) return null;
+    const zh = /^978(957|986|626)|^9787/.test(isbn) || results.some((r) => hasCJK(r.title));
     const merged = {};
-    for (const r of results) {
-      if (!r) continue;
-      for (const [k, v] of Object.entries(r)) if (v && !merged[k]) merged[k] = v;
+    const keys = new Set(results.flatMap((r) => Object.keys(r)));
+    for (const k of keys) {
+      const vals = results.map((r) => r[k]).filter((v) => v !== "" && v != null);
+      if (!vals.length) continue;
+      if (zh && ["title", "subtitle", "authors", "publisher"].includes(k)) {
+        // 有中文的優先；都沒有中文時，只接受 Google 的（翻譯書的原文作者名），不用 Open Library 的拼音
+        merged[k] = vals.find(hasCJK) || (google && google[k]) || (k === "title" ? vals[0] : "");
+      } else {
+        merged[k] = vals[0];
+      }
     }
+    if (zh && (!merged.language || /^zh/i.test(merged.language))) merged.language = isTaiwanIsbn(isbn) ? "zh-TW" : merged.language || "zh";
     return merged.title ? merged : null;
   }
 
@@ -1658,6 +1684,203 @@
     });
   }
 
+  // ───────────────────────── 使用說明 ─────────────────────────
+
+  function showHelp(target) {
+    state.current = "help";
+    const g = googleMode();
+    const { admin } = state.info;
+    const auth = state.info.auth || {};
+    const days = state.info.loanDays || 30;
+    const selfReturn = auth.selfReturn !== false;
+    const dom = domainText().trim() || "機關";
+    const lib = esc(CFG.libraryName);
+    const steps = (items) => `<ol class="help-steps">${items.map((x) => `<li>${x}</li>`).join("")}</ol>`;
+    const list = (items) => `<ul class="help-list">${items.map((x) => `<li>${x}</li>`).join("")}</ul>`;
+    const qa = (items) => items.map(([q, a]) => `<details class="help-qa"><summary>${q}</summary><div>${a}</div></details>`).join("");
+
+    const sections = [
+      ["start", "開始使用", `
+        <p>${lib}是一座小型的共享書庫，書目都放在這個網站上。${g
+          ? `逛書單不用登入；想借書時用 <b>${esc(dom)}</b> 的 Google 帳號登入就能自己登記借閱與歸還。`
+          : "逛書單不用登入，想借書時填上名字就能登記。"}${auth.browseRequiresLogin ? "（目前設定為先登入才能看書單。）" : ""}</p>
+        ${list([
+          "<b>不用安裝</b>：手機、電腦的瀏覽器打開網址就能用。手機可以用瀏覽器的「分享 → 加入主畫面」，之後點圖示就能開，像 App 一樣。",
+          `<b>${g ? "借書要先登入" : "借書免登入"}</b>：${g ? "只接受" + esc(dom) + "的帳號，個人 Gmail 無法登入。" : "填名字與聯絡方式即可，管理員會看到這些資料。"}`,
+          `<b>借期 ${days} 天</b>：借書時可以自己調整預計歸還日，最長一年。`,
+        ])}`],
+
+      ["browse", "找書", `
+        ${list([
+          "<b>搜尋</b>：首頁上方的搜尋框可以搜書名、作者、ISBN、標籤。",
+          "<b>篩選</b>：「全部」「可借閱」「借出中」，快速找出現在能借的書。",
+          "<b>標籤</b>：點一個標籤只看這個主題的書，再點一次取消。書籍詳情頁裡的標籤也可以點。",
+          "<b>排序與顯示</b>：可以依最新加入、書名、作者、最常被借排序；「書架」看封面，「清單」看得比較多。",
+          "<b>首頁推薦</b>：「最新上架」是最近加入的書，「熱門借閱」是被借最多次的書。",
+          "<b>詳情頁</b>：點任何一本書可以看出版資訊、簡介、借書卡，以及「你可能也會喜歡」的相關書籍。",
+        ])}
+        <h3>書的狀態</h3>
+        <div class="help-legend">
+          <span><span class="badge ok">可借閱</span>現在在書櫃上，可以借</span>
+          <span><span class="badge out">已借出 12 天</span>有人借走了，顯示已經借出幾天</span>
+          ${g ? `<span><span class="badge mine">你借的・5 天</span>在你手上的書</span>` : ""}
+          <span><span class="badge no">不外借</span>只能在現場翻閱</span>
+        </div>`],
+
+      ["borrow", "借書", g ? `
+        ${steps([
+          `按右上角的 <b>登入</b>，選 ${esc(dom)} 的 Google 帳號。`,
+          "點想借的書，打開詳情頁。",
+          `確認 <b>預計歸還日</b>（預設 ${days} 天後，可以修改），需要的話填個備註，按 <b>確認借閱</b>。`,
+          "看到「借閱登記完成」就可以把書帶走了。",
+        ])}
+        ${list([
+          "借書人的姓名與 Email 會從 Google 帳號自動帶入，不用自己填。",
+          "書已經被借走時無法登記，詳情頁會顯示已借出幾天、預計什麼時候歸還。",
+          "借了哪些書、什麼時候要還，都可以在 <b>我的借閱</b> 查到。",
+        ])}` : `
+        ${steps([
+          "點想借的書，打開詳情頁。",
+          `填上 <b>你的名字</b> 與聯絡方式，確認 <b>預計歸還日</b>（預設 ${days} 天後），按 <b>確認借閱</b>。`,
+          "看到「借閱登記完成」就可以把書帶走了。",
+        ])}`],
+
+      ["return", "還書與續借", `
+        ${g && selfReturn ? steps([
+          "把書放回書櫃（或交給管理員）。",
+          "到 <b>我的借閱</b>，在那本書旁邊按 <b>我已歸還</b>。",
+        ]) : `<p>請把書交給管理員，由管理員在系統登記歸還。</p>`}
+        ${list([
+          "<b>想延長借期</b>：請管理員幫你延後，每次可以延 14 天。",
+          `<b>逾期</b>：超過預計歸還日還沒還，${g ? "「我的借閱」會標示逾期，" : ""}管理員也會看到，請儘快歸還。`,
+          "<b>弄丟或弄壞了</b>：請直接跟管理員聯絡。",
+        ])}`],
+
+      ...(g ? [["card", "我的借閱與借書卡", `
+        <p><b>我的借閱</b>（登入後在右上角）列出你目前借的書、已經借了幾天、應還日期，還有以前的借閱紀錄。</p>
+        <h3>借書卡</h3>
+        <p>每本書的詳情頁下方都有一張「借書卡」，就像以前圖書館書後口袋裡的那張卡，記錄這本書每次被借出、歸還的日期，以及借了幾天。你自己借的那一行會標示「你」。</p>
+        <h3>借書卡上的名字</h3>
+        <p>為了保護隱私，借書卡上不會出現真實姓名。你可以在 <b>我的借閱 → 借書卡上的名字</b> 選擇別人看到的名字：</p>
+        <div class="help-table"><table>
+          <thead><tr><th>選項</th><th>借書卡上顯示</th></tr></thead>
+          <tbody>
+            <tr><td><b>固定化名</b>（預設）</td><td>你的真實姓氏＋系統隨機取的名，例如王小明 → 王志明。每本書都一樣。</td></tr>
+            <tr><td><b>自訂名字</b></td><td>姓沿用真實姓氏，名自己取（最多 8 個字），例如「王書蟲」。每本書都一樣，不能跟別人重複。</td></tr>
+            <tr><td><b>不公開紀錄</b></td><td>每本書顯示不同的隨機化名，別人看不出哪些書是你借的。</td></tr>
+          </tbody>
+        </table></div>
+        <p class="muted small">改設定後，以前借過的書也會跟著更新。</p>`]] : []),
+
+      ["privacy", "隱私", `
+        <div class="help-table"><table>
+          <thead><tr><th>資料</th><th>所有人</th>${g ? "<th>借書的本人</th>" : ""}<th>管理員</th></tr></thead>
+          <tbody>
+            <tr><td>書目、借出狀態、已借出幾天</td><td>✓</td>${g ? "<td>✓</td>" : ""}<td>✓</td></tr>
+            <tr><td>借書卡的借出、歸還日期</td><td>✓</td>${g ? "<td>✓</td>" : ""}<td>✓</td></tr>
+            <tr><td>借閱人真實姓名、聯絡方式</td><td>—（只看到化名）</td>${g ? "<td>只看得到自己的</td>" : ""}<td>✓</td></tr>
+            <tr><td>擺放位置、管理備註</td><td>—</td>${g ? "<td>—</td>" : ""}<td>✓</td></tr>
+          </tbody>
+        </table></div>
+        ${list([
+          "所有資料都存放在管理員的 Google 試算表，網站程式裡不含任何借閱資料。",
+          g ? "登入只用來確認你的姓名與 Email，網站不會取得你的密碼，也不會讀取信件或雲端硬碟。" : "",
+        ].filter(Boolean))}`],
+
+      ...(admin ? [["admin", "管理員", `
+        <h3>掃碼建檔</h3>
+        ${steps([
+          "手機登入後按 <b>掃碼建檔</b> → <b>開啟相機掃描</b>，允許使用相機。",
+          "對準書背的 <b>ISBN 條碼</b>（978 或 979 開頭；不是旁邊的定價小條碼）。掃到會「嗶」一聲並自動查書目。",
+          "一本接一本連續掃即可，下方「這次建檔」會列出每本的結果。",
+        ])}
+        ${list([
+          "<b>建檔設定</b>：一次整理一整櫃時，先填好預設擺放位置與標籤，掃到的書都會套用。取消勾選「直接存檔」則每本先讓你確認。",
+          "<b>其他輸入方式</b>：拍一張條碼照片、手動輸入 ISBN、批次貼上多個 ISBN，或「手動新增」沒有條碼的書。",
+          "<b>書目來源</b>：Google Books 與 Open Library。中文書優先採用中文資料；查不到中文的作者、出版社會留白，不會填拼音，可以之後再補。",
+          "<b>封面</b>：只有這兩個來源有的封面才會自動帶入，台灣出版的書常常沒有，會顯示成色塊。要加封面可以在編輯時填封面圖片網址。",
+          "<b>查不到書目</b>：按「手動填寫」，ISBN 已經幫你帶好。",
+        ])}
+        <h3>編輯與刪除</h3>
+        <p>打開書的詳情頁，最下方有 <b>編輯資料</b>、<b>刪除這本書</b>。擺放位置與備註只有管理員看得到。</p>
+        <h3>借閱管理</h3>
+        ${list([
+          "<b>借閱管理</b> 頁可以看所有借出中（含逾期）的書與全部紀錄，並登記歸還、延後 14 天、刪除紀錄。",
+          "<b>代為登記借出</b>：在書的詳情頁填借閱人姓名與聯絡方式；借閱人留空就是借給自己。",
+          "借閱人與化名的對照、聯絡方式，只有管理員看得到。",
+        ])}
+        <h3>直接改試算表</h3>
+        ${list([
+          "資料都在 Google 試算表的「書籍」「借閱紀錄」「暱稱」三個工作表，可以直接修改大量資料。第一列的標題請不要改名。",
+          "「暱稱」工作表記錄每位同仁的自訂名字與是否不公開；有不妥的名字可以直接修改或刪除那一列。",
+          "備份：試算表的 <b>檔案 → 下載</b>，或使用版本記錄。",
+        ])}
+        ${g ? `<h3>進階設定（Apps Script 指令碼屬性）</h3>
+        <div class="help-table"><table>
+          <thead><tr><th>屬性</th><th>用途</th></tr></thead>
+          <tbody>
+            <tr><td><code>ADMIN_EMAILS</code></td><td>管理員帳號，多個用逗號分隔，可以加入其他管理員。</td></tr>
+            <tr><td><code>SELF_RETURN</code></td><td>「是」：借閱人可以自己按「我已歸還」；「否」：只能由管理員登記。</td></tr>
+            <tr><td><code>BROWSE_REQUIRES_LOGIN</code></td><td>「是」：連看書單都要先登入。</td></tr>
+            <tr><td><code>ALIAS_SALT</code></td><td>產生化名用的隨機值，自動建立，請勿刪除或修改（否則所有化名都會改變）。</td></tr>
+          </tbody>
+        </table></div>
+        <p class="muted small">修改指令碼屬性後立即生效，不用重新部署。</p>` : ""}`]] : []),
+
+      ["faq", "常見問題", qa([
+        ...(g ? [
+          ["登入時顯示「只有 … 的帳號可以登入」", `請改用 ${esc(dom)} 的帳號，個人 Gmail 或其他單位的帳號無法借書。`],
+          ["登入時顯示「已遭管理員封鎖」", "機關的 Google Workspace 限制了第三方網站登入，請管理員聯絡資訊室，將這個網站的用戶端 ID 設為信任。"],
+          ["過一陣子又變成沒登入", "為了安全，登入狀態大約一小時會過期。網站通常會自動幫你重新登入，沒有的話再按一次「登入」即可。"],
+          ["借書卡上那個名字是誰？", "借書卡上顯示的都是化名或借閱人自訂的名字。真實姓名只有管理員看得到。"],
+        ] : []),
+        ["書的封面怎麼是一塊顏色？", "沒有封面圖片的書會用書名做成色塊封面。台灣出版的書常查不到封面圖片。"],
+        ["書名、作者不太對", "書目是從公開書目資料庫自動抓的，偶爾會有缺漏或錯誤，請告訴管理員修正。"],
+        ...(admin ? [
+          ["手機打不開相機", "網址必須是 https:// 開頭。之前拒絕過相機權限的話，請到瀏覽器的網站設定重新允許；或改用「拍一張條碼照片」。"],
+          ["一直掃不到條碼", "把書拿穩、讓條碼佔畫面大約一半、避免反光。還是不行就手動輸入 ISBN。"],
+          ["查到的作者或出版社是空的", "公開資料庫沒有這本書的中文作者或出版社。可以打開詳情頁按「編輯資料」補上。"],
+        ] : []),
+      ])],
+    ];
+
+    view.innerHTML = `
+      <section class="page-head">
+        <h1>使用說明</h1>
+        <p class="muted">${admin ? "你是管理員，下面也包含管理功能的說明。" : "怎麼找書、借書、還書，以及借書卡與隱私。"}</p>
+      </section>
+      <div class="help">
+        <nav class="help-toc" aria-label="說明目錄">${sections.map(([id, t]) => `<a href="#/help/${id}" data-to="${id}">${t}</a>`).join("")}</nav>
+        <div class="help-body">${sections.map(([id, t, h]) => `<section class="help-sec" id="help-${id}"><h2>${t}</h2>${h}</section>`).join("")}</div>
+      </div>`;
+
+    const toc = $(".help-toc");
+    let lockUntil = 0; // 點目錄捲動時，暫時不讓捲動偵測改掉目前的章節
+    const mark = (id, lock) => {
+      if (lock) lockUntil = Date.now() + 1000;
+      toc.querySelectorAll("a").forEach((a) => a.classList.toggle("active", a.dataset.to === id));
+    };
+    toc.addEventListener("click", (e) => {
+      const a = e.target.closest("[data-to]");
+      if (!a) return;
+      e.preventDefault();
+      history.replaceState(null, "", `#/help/${a.dataset.to}`);
+      $(`#help-${a.dataset.to}`).scrollIntoView({ behavior: "smooth", block: "start" });
+      mark(a.dataset.to, true);
+    });
+    if ("IntersectionObserver" in window) {
+      const io = new IntersectionObserver((entries) => {
+        const vis = entries.filter((x) => x.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+        if (vis && state.current === "help" && Date.now() > lockUntil) mark(vis.target.id.replace("help-", ""));
+      }, { rootMargin: "-80px 0px -60% 0px" });
+      view.querySelectorAll(".help-sec").forEach((s) => io.observe(s));
+    }
+    const sec = target && $(`#help-${target}`);
+    if (sec) requestAnimationFrame(() => { sec.scrollIntoView({ block: "start" }); mark(target, true); });
+    else mark(sections[0][0]);
+    return !!sec;
+  }
+
   // ───────────────────────── 登入頁 ─────────────────────────
 
   function showLogin() {
@@ -1710,6 +1933,7 @@
   // ───────────────────────── 啟動 ─────────────────────────
 
   async function init() {
+    if ("scrollRestoration" in history) history.scrollRestoration = "manual";
     document.title = CFG.libraryName;
     $("#brand-name").textContent = CFG.libraryName;
     $("#brand-mark").textContent = [...CFG.libraryName][0] || "書";

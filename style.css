@@ -495,6 +495,52 @@ dialog::backdrop { background: rgba(0, 0, 0, .4); backdrop-filter: blur(4px); }
 #toast.error { background: var(--warn); color: #fff; }
 
 /* ───────── 手機 ───────── */
+/* ───────── 使用說明 ───────── */
+.help { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 48px; align-items: start; }
+.help-toc { position: sticky; top: 76px; display: grid; gap: 2px; }
+.help-toc a { padding: 6px 10px; border-radius: 8px; color: var(--muted); font-size: .92rem; text-decoration: none; }
+.help-toc a:hover { color: var(--ink); background: var(--subtle); }
+.help-toc a.active { color: var(--ink); background: var(--subtle); font-weight: 600; }
+.help-body { max-width: 720px; }
+.help-sec { padding: 4px 0 28px; margin-bottom: 28px; border-bottom: 1px solid var(--line); scroll-margin-top: 76px; line-height: 1.75; }
+.help-sec:last-child { border-bottom: 0; }
+.help-sec h2 { margin: 0 0 12px; font-size: 1.3rem; }
+.help-sec h3 { margin: 22px 0 8px; font-size: 1rem; }
+.help-sec p { margin: 0 0 10px; }
+.help-list { margin: 0 0 10px; padding-left: 1.2em; }
+.help-list li { margin: 4px 0; }
+.help-steps { list-style: none; counter-reset: step; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+.help-steps li { counter-increment: step; position: relative; padding-left: 36px; min-height: 26px; }
+.help-steps li::before {
+  content: counter(step); position: absolute; left: 0; top: 1px; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--ink); color: var(--on-ink); font-size: .8rem; font-weight: 600; display: grid; place-items: center;
+}
+.help-legend { display: grid; gap: 8px; }
+.help-legend > span { display: flex; align-items: center; gap: 12px; color: var(--ink-2); font-size: .92rem; }
+.help-legend .badge { min-width: 112px; }
+.help-table { overflow-x: auto; margin: 4px 0 12px; }
+.help-table table { width: 100%; border-collapse: collapse; font-size: .92rem; line-height: 1.6; }
+.help-table th, .help-table td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.help-table th { font-weight: 600; color: var(--muted); font-size: .82rem; }
+.help-table code { font-size: .85em; background: var(--subtle); padding: 1px 5px; border-radius: 4px; white-space: nowrap; }
+.help-qa { border-bottom: 1px solid var(--line); }
+.help-qa summary { padding: 12px 0; cursor: pointer; font-weight: 600; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
+.help-qa summary::-webkit-details-marker { display: none; }
+.help-qa summary::after { content: "+"; color: var(--muted); font-weight: 400; }
+.help-qa[open] summary::after { content: "−"; }
+.help-qa > div { padding: 0 0 14px; color: var(--ink-2); }
+@media (max-width: 760px) {
+  .help { grid-template-columns: 1fr; gap: 8px; }
+  .help-toc {
+    top: 58px; z-index: 5; display: flex; overflow-x: auto; scrollbar-width: none; gap: 4px;
+    margin: 0 -16px; padding: 8px 16px; background: color-mix(in srgb, var(--bg) 90%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+  }
+  .help-toc a { white-space: nowrap; }
+  .help-sec { scroll-margin-top: 116px; }
+  .help-legend .badge { min-width: 100px; }
+}
+
 @media (max-width: 760px) {
   .hero { padding: 36px 0 28px; }
   .stats { gap: 22px; }
