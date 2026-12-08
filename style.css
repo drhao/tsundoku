@@ -246,17 +246,17 @@ label.hero-search { position: relative; display: block; max-width: 560px; }
 
 .cover {
   position: relative; width: 100%; aspect-ratio: 2 / 3; border-radius: 6px; overflow: hidden; container-type: inline-size;
-  background: hsl(var(--h, 30) 30% 80%); box-shadow: var(--shadow-sm), 0 4px 12px rgba(0, 0, 0, .08);
+  background: hsl(var(--h, 182) 42% calc(84% - var(--t, 1) * 6%)); box-shadow: var(--shadow-sm), 0 4px 12px rgba(0, 0, 0, .08);
   transition: transform .2s ease, box-shadow .2s ease;
 }
 .cover img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; }
 
 /* ── 沒有封面圖片時的統一書封（現代風）──
-   純色底＋一個大幾何圖形（圓、拱形、四分之一圓三選一）＋粗體書名＋作者＋網站標誌 */
+   水色系純色底（Aqua Splash 附近的色相、4 階明暗）＋一個大幾何圖形（圓、拱形、四分之一圓三選一）＋粗體書名＋作者＋網站標誌 */
 .cover-ph {
-  --bg: hsl(var(--h, 30) 30% 80%);
-  --shape: hsl(var(--h, 30) 32% 72%);
-  --ink: hsl(var(--h, 30) 40% 15%);
+  --bg: hsl(var(--h, 182) 42% calc(84% - var(--t, 1) * 6%));
+  --shape: hsl(var(--h, 182) 40% calc(76% - var(--t, 1) * 6%));
+  --ink: hsl(var(--h, 182) 55% 13%);
   position: absolute; inset: 0; z-index: 0; overflow: hidden;
   display: flex; flex-direction: column; justify-content: space-between; gap: 6cqw;
   padding: 11cqw 10cqw 9cqw;
@@ -283,11 +283,11 @@ label.hero-search { position: relative; display: block; max-width: 560px; }
   .cover-ph { padding: 10cqw; }
 }
 @media (prefers-color-scheme: dark) {
-  .cover { background: hsl(var(--h, 30) 22% 26%); }
+  .cover { background: hsl(var(--h, 182) 30% calc(19% + var(--t, 1) * 4%)); }
   .cover-ph {
-    --bg: hsl(var(--h, 30) 24% 27%);
-    --shape: hsl(var(--h, 30) 26% 34%);
-    --ink: hsl(var(--h, 30) 40% 90%);
+    --bg: hsl(var(--h, 182) 30% calc(19% + var(--t, 1) * 4%));
+    --shape: hsl(var(--h, 182) 32% calc(26% + var(--t, 1) * 4%));
+    --ink: hsl(var(--h, 182) 45% 88%);
   }
 }
 
