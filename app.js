@@ -57,7 +57,7 @@
   function ensureDemo() {
     if (!demoReady) {
       demoReady = (async () => {
-        await loadScript("demo.js?v=22");
+        await loadScript("demo.js?v=23");
         const code = await (await fetch("apps-script/Code.gs", { cache: "no-cache" })).text();
         window.TsundokuDemo.boot(code);
       })();
