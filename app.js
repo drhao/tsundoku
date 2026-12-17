@@ -57,7 +57,7 @@
   function ensureDemo() {
     if (!demoReady) {
       demoReady = (async () => {
-        await loadScript("demo.js?v=27");
+        await loadScript("demo.js?v=28");
         const code = await (await fetch("apps-script/Code.gs", { cache: "no-cache" })).text();
         window.TsundokuDemo.boot(code);
       })();
@@ -1949,7 +1949,7 @@
 
     const sections = [
       ["start", "開始使用", `
-        <p>${lib}是一座小型的共享書庫，書目都放在這個網站上。${g
+        <p>${lib}是一座利用鄭醫師藏書打造的小型共享書庫，書目都放在這個網站上。${g
           ? `逛書單不用登入；想借書時用 <b>${esc(dom)}</b> 的 Google 帳號登入就能自己登記借閱與歸還。`
           : "逛書單不用登入，想借書時填上名字就能登記。"}${auth.browseRequiresLogin ? "（目前設定為先登入才能看書單。）" : ""}</p>
         ${list([
