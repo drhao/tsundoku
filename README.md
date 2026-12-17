@@ -160,3 +160,5 @@ window.TSUNDOKU_CONFIG = {
 | `apps-script/Code.gs` | 後端程式，貼到 Google Apps Script |
 | `demo.js` | 示範模式：在瀏覽器裡模擬試算表與 Google 登入，直接執行 `Code.gs` |
 | `.claude/launch.json` | Claude Code 的本機預覽設定 |
+
+首頁的藏書房插畫在 `app.js` 的 `roomSVG()`，顏色都在 `style.css` 最上面的變數（白天、夜晚各一組）。標題字型「霞鶩文楷 TC」從 Google Fonts 載入，載不到時會改用系統的楷體。

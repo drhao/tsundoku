@@ -57,7 +57,7 @@
   function ensureDemo() {
     if (!demoReady) {
       demoReady = (async () => {
-        await loadScript("demo.js?v=24");
+        await loadScript("demo.js?v=25");
         const code = await (await fetch("apps-script/Code.gs", { cache: "no-cache" })).text();
         window.TsundokuDemo.boot(code);
       })();
@@ -328,12 +328,97 @@
 
   // ───────────────────────── 書庫首頁 ─────────────────────────
 
+  // 首頁的藏書房插畫：顏色都用 style.css 的 --r-* 變數，深色模式會變成夜晚點燈的樣子
+  function roomSVG() {
+    const spines = ["--r-cream", "--r-teal", "--r-rose", "--r-aqua", "--r-ochre", "--r-cream", "--r-deep", "--r-aqua"];
+    // 一排書：從 x 開始排到 end，底部對齊 y；寬、高、顏色用固定的序列，每次畫出來都一樣
+    const row = (x, end, y, seed) => {
+      let out = "";
+      for (let i = seed; ; i++) {
+        const w = 9 + ((i * 7) % 5) * 2;
+        const h = 50 + ((i * 11) % 7) * 4;
+        if (x + w > end) return out;
+        out += `<g><rect x="${x}" y="${y - h}" width="${w}" height="${h}" rx="1.5" fill="var(${spines[(i * 3 + seed) % spines.length]})"/>
+          <path d="M${x + 1.5} ${y - h + 9}h${w - 3}M${x + 1.5} ${y - 10}h${w - 3}" stroke="var(--r-gilt)" stroke-width="1.5"/>
+          <rect x="${x + w - 2.5}" y="${y - h}" width="2.5" height="${h}" fill="#000" opacity=".12"/></g>`;
+        x += w + 1;
+      }
+    };
+    const pile = (x, y, sizes) => sizes.map(([w, dx, c], i) =>
+      `<rect x="${x + dx}" y="${y - 9 * (i + 1)}" width="${w}" height="8.5" rx="1.5" fill="var(${c})"/><path d="M${x + dx + 6} ${y - 9 * (i + 1)}v8.5" stroke="var(--r-gilt)" stroke-width="1.5"/>`).join("");
+    const bloom = (x, y, r, c) => `<g transform="translate(${x} ${y})" fill="var(${c})">${[0, 72, 144, 216, 288].map((a) =>
+      `<ellipse cy="${-r * 0.55}" rx="${r * 0.5}" ry="${r * 0.62}" transform="rotate(${a})"/>`).join("")}<circle r="${r * 0.3}" fill="var(--r-ochre)"/></g>`;
+    const leaf = (x, y, a, l) => `<path d="M0 0Q${l * 0.35} ${-l * 0.5} 0 ${-l}Q${-l * 0.35} ${-l * 0.5} 0 0" transform="translate(${x} ${y}) rotate(${a})" fill="var(--r-leaf)"/>`;
+    return `<svg class="room" viewBox="0 0 640 480" aria-hidden="true" focusable="false">
+      <defs>
+        <radialGradient id="r-glow"><stop offset="0" stop-color="var(--r-glow)" stop-opacity=".85"/><stop offset=".45" stop-color="var(--r-glow)" stop-opacity=".3"/><stop offset="1" stop-color="var(--r-glow)" stop-opacity="0"/></radialGradient>
+        <linearGradient id="r-sky" x2="0" y2="1"><stop stop-color="var(--r-sky1)"/><stop offset="1" stop-color="var(--r-sky2)"/></linearGradient>
+        <clipPath id="r-pane"><path d="M36 290V110a70 70 0 0 1 140 0v180z"/></clipPath>
+      </defs>
+      <g clip-path="url(#r-pane)">
+        <path d="M30 30h152v270H30z" fill="url(#r-sky)"/>
+        <circle cx="136" cy="96" r="17" fill="var(--r-sun)"/>
+        <path d="M30 236q44-40 84-14t70-18v100H30z" fill="var(--r-hill1)"/>
+        <path d="M30 266q50-26 92-6t62-8v60H30z" fill="var(--r-hill2)"/>
+      </g>
+      <path d="M36 290V110a70 70 0 0 1 140 0v180zM106 40v250M36 120h140M36 205h140" fill="none" stroke="var(--r-frame)" stroke-width="7"/>
+      <path d="M20 288h172v12H20z" fill="var(--r-frame)"/><path d="M26 300h160v5H26z" fill="#000" opacity=".12"/>
+      <path d="M8 30h196" stroke="var(--r-brass)" stroke-width="5" stroke-linecap="round"/>
+      <path d="M12 32h44q2 120-18 190q-4 60-2 102H12z" fill="var(--r-drape)"/><path d="M200 32h-44q-2 120 18 190q4 60 2 102h24z" fill="var(--r-drape)"/>
+      <path d="M26 34v288M42 34q0 110-14 186M186 34v288M170 34q0 110 14 186" fill="none" stroke="#000" stroke-opacity=".09" stroke-width="4"/>
+      <path d="M12 216h26v8H12zM174 216h26v8h-26z" fill="var(--r-rose)"/>
+
+      <path d="M98 262L84 214M100 262L108 198M102 262L128 222" stroke="var(--r-leaf)" stroke-width="2.5" fill="none"/>
+      ${leaf(94, 246, -58, 26)}${leaf(106, 240, 62, 28)}${leaf(104, 222, -30, 22)}
+      ${bloom(82, 210, 17, "--r-rose")}${bloom(109, 192, 19, "--r-cream")}${bloom(131, 218, 16, "--r-rose")}${bloom(104, 228, 12, "--r-blush")}
+      <path d="M90 250h22q-3 8 3 18q4 20-14 20t-14-20q6-10 3-18z" fill="var(--r-deep)"/><path d="M93 268q0 12 6 16" stroke="#fff" stroke-opacity=".35" stroke-width="2.5" fill="none"/>
+
+      <g><path d="M228 62h74v96h-74z" fill="var(--r-wood)"/><path d="M235 69h60v82h-60z" fill="var(--r-paper)"/>
+        <path d="M265 140V100" stroke="var(--r-leaf)" stroke-width="2.5"/>${leaf(265, 132, -48, 24)}${leaf(265, 124, 48, 24)}${bloom(265, 94, 17, "--r-rose")}
+        <path d="M314 88h44v56h-44z" fill="var(--r-wood)"/><path d="M320 94h32v44h-32z" fill="var(--r-paper)"/><path d="M320 126q10-16 18-6t14-4v22h-32z" fill="var(--r-teal)"/><circle cx="342" cy="106" r="4.5" fill="var(--r-ochre)"/></g>
+
+      <ellipse cx="262" cy="456" rx="178" ry="15" fill="var(--r-rug)"/><ellipse cx="262" cy="456" rx="160" ry="11" fill="none" stroke="var(--r-cream)" stroke-width="2" stroke-dasharray="5 5"/>
+
+      <path d="M142 384l-8 62M190 384l8 62" stroke="var(--r-wood-d)" stroke-width="5" stroke-linecap="round"/><rect x="130" y="376" width="72" height="9" rx="4" fill="var(--r-wood)"/>
+      ${pile(136, 376, [[42, 0, "--r-teal"], [38, 3, "--r-cream"]])}
+      <path d="M140 342h22q0 16-11 16t-11-16z" fill="var(--r-frame)"/><path d="M162 345q8 0 4 6t-7 2" stroke="var(--r-frame)" stroke-width="2.5" fill="none"/>
+      <path d="M147 336q-4-6 0-11t0-11M155 336q-4-6 0-11" stroke="var(--r-frame)" stroke-width="2" fill="none" stroke-linecap="round" opacity=".75"/>
+
+      <path d="M232 410l-5 38M346 410l5 38" stroke="var(--r-wood-d)" stroke-width="7" stroke-linecap="round"/>
+      <path d="M226 400V266q0-64 63-64t63 64v134z" fill="var(--r-chair)"/><path d="M242 350v-80q0-50 47-50t47 50v80z" fill="var(--r-chair-l)"/>
+      <g fill="var(--r-chair-d)"><circle cx="270" cy="254" r="3"/><circle cx="308" cy="254" r="3"/><circle cx="289" cy="276" r="3"/><circle cx="270" cy="298" r="3"/><circle cx="308" cy="298" r="3"/></g>
+      <rect x="218" y="368" width="142" height="46" rx="8" fill="var(--r-chair-d)"/><rect x="240" y="346" width="98" height="30" rx="12" fill="var(--r-chair-l)"/>
+      <rect x="208" y="312" width="36" height="102" rx="17" fill="var(--r-chair)"/><rect x="334" y="312" width="36" height="102" rx="17" fill="var(--r-chair)"/>
+      <path d="M214 334q0-16 12-16t12 16M340 334q0-16 12-16t12 16" fill="none" stroke="var(--r-chair-l)" stroke-width="3"/>
+
+      <g><ellipse cx="294" cy="333" rx="35" ry="17" fill="var(--r-cat)"/><path d="M298 317q22 0 28 14q-14 4-28-14z" fill="var(--r-ochre)"/>
+        <path d="M254 326l1-15 9 7h7l9-7 1 15z" fill="var(--r-cat)"/><circle cx="267" cy="331" r="13.5" fill="var(--r-cat)"/><path d="M254 326l1-15 10 7q-3 8-11 8z" fill="var(--r-ochre)"/>
+        <path d="M258 332q3 3 6 0M270 332q3 3 6 0M266 337h2" stroke="var(--r-wood-d)" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+        <path d="M326 338q0 13-22 12t-30-3" stroke="var(--r-ochre)" stroke-width="7" fill="none" stroke-linecap="round"/></g>
+
+      <path d="M430 50h208v12H430z" fill="var(--r-wood-l)"/><path d="M436 62h196v384H436z" fill="var(--r-wood)"/><path d="M448 74h172v354H448z" fill="var(--r-back)"/>
+      ${row(451, 566, 156, 3)}${pile(570, 156, [[44, 2, "--r-rose"], [40, 3, "--r-deep"], [34, 5, "--r-cream"]])}
+      <path d="M580 129q-3-14 11-14t11 14z" fill="var(--r-brass)"/><circle cx="591" cy="113" r="3" fill="var(--r-brass)"/>
+      ${row(496, 619, 244, 10)}<path d="M456 226h30l-4 18h-22z" fill="var(--r-rose)"/>${leaf(470, 227, -42, 32)}${leaf(471, 227, -10, 40)}${leaf(472, 227, 24, 36)}${leaf(474, 227, 58, 26)}
+      ${row(451, 619, 332, 5)}
+      ${row(451, 556, 428, 8)}<path d="M564 388h50v40h-50z" fill="var(--r-wood-l)"/><path d="M564 388h50v8h-50z" fill="#fff" opacity=".2"/><path d="M581 406h16" stroke="var(--r-wood-d)" stroke-width="4" stroke-linecap="round"/>
+      <path d="M448 156h172v8H448zM448 244h172v8H448zM448 332h172v8H448zM436 428h196v18H436z" fill="var(--r-wood-l)"/>
+      <path d="M448 164h172v7H448zM448 252h172v7H448zM448 340h172v7H448zM448 74h172v7H448z" fill="#000" opacity=".16"/>
+      ${pile(548, 50, [[62, 0, "--r-deep"], [54, 4, "--r-rose"]])}
+      <path d="M458 26h34l-5 24h-24z" fill="var(--r-frame)"/><path d="M470 28q-30 4-28 40M482 28q26 8 18 60" stroke="var(--r-leaf)" stroke-width="2.5" fill="none"/>
+      ${leaf(474, 28, -20, 24)}${leaf(477, 28, 16, 26)}${leaf(452, 36, -120, 18)}${leaf(443, 52, 110, 18)}${leaf(442, 66, 190, 18)}${leaf(498, 44, 110, 18)}${leaf(502, 62, -110, 18)}${leaf(500, 84, 175, 20)}
+
+      <path d="M396 160v286" stroke="var(--r-brass)" stroke-width="5"/><ellipse cx="396" cy="447" rx="24" ry="5" fill="var(--r-brass)"/>
+      <circle class="room-glow" cx="396" cy="168" r="190" fill="url(#r-glow)"/>
+      <path d="M364 166l14-56h36l14 56z" fill="var(--r-shade)"/><path d="M364 166h64" stroke="var(--r-brass)" stroke-width="3"/><path d="M412 168v22" stroke="var(--r-brass)" stroke-width="2"/><circle cx="412" cy="192" r="3" fill="var(--r-brass)"/>
+    </svg>`;
+  }
+
   function showLibrary() {
     state.current = "library";
     view.innerHTML = `
       <section class="hero">
         <div class="hero-text">
-          <p class="eyebrow">${DEMO ? "示範書庫" : "藏書庫"}</p>
           <h1>${esc(CFG.libraryName)}</h1>
           <p class="hero-sub">${esc(CFG.tagline || "看到想讀的書，登記一下就能借回去。")}</p>
           <label class="hero-search">
@@ -342,6 +427,7 @@
           </label>
           <div class="stats" id="stats"></div>
         </div>
+        ${roomSVG()}
       </section>
       <div id="home-rows"></div>
       <section class="all-books" id="all-books">
@@ -471,6 +557,7 @@
   function renderGrid() {
     const grid = $("#grid");
     if (!grid) return;
+    $(".hero").classList.toggle("searching", !!state.q.trim());   // 手機搜尋時收起插畫，結果才看得到
     renderRows();
     if (state.booksError === "login") {
       grid.className = "";
@@ -1632,6 +1719,7 @@
     if (!slots.length) return;
     slots.forEach((s) => (s.dataset.mounted = "1"));
     if (DEMO) {
+      await ensureDemo();   // 有快取時頁面會比 demo.js 先畫好
       const d = window.TsundokuDemo.domain;
       slots.forEach((s) => {
         s.innerHTML = `<form class="demo-login">
