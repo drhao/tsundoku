@@ -57,7 +57,7 @@
   function ensureDemo() {
     if (!demoReady) {
       demoReady = (async () => {
-        await loadScript("demo.js?v=26");
+        await loadScript("demo.js?v=27");
         const code = await (await fetch("apps-script/Code.gs", { cache: "no-cache" })).text();
         window.TsundokuDemo.boot(code);
       })();
@@ -199,7 +199,19 @@
     // 鬱金香
     '<path d="M24 45V24M24 24c-8 0-11-7-9-18 4 2 6 4 9 8 3-4 5-6 9-8 2 11-1 18-9 18zM24 42c-2-8-7-11-13-11 1 7 6 11 13 11zM24 42c2-8 7-11 13-11-1 7-6 11-13 11z"/>',
   ];
-  function coverHTML(b) {
+  // 上架日期：建檔時間的日期部分；NEW_DAYS 天內的書掛「新」書籤
+  const NEW_DAYS = 14;
+  const shelvedOn = (b) => (/^\d{4}-\d{2}-\d{2}/.exec(String(b.created_at || "")) || [""])[0];
+  function isNew(b) {
+    const n = daysSince(shelvedOn(b));
+    return n != null && n < NEW_DAYS;
+  }
+  function shortDate(iso) {
+    const [y, m, d] = iso.split("-").map(Number);
+    return (y === new Date().getFullYear() ? "" : y + "/") + m + "/" + d;
+  }
+
+  function coverHTML(b, { ribbon = false } = {}) {
     const title = b.title || "（未命名）";
     const author = String(b.authors || "").split(/[、,，]/)[0].trim();
     const img = b.cover
@@ -211,7 +223,7 @@
           <span class="cp-title"><span>${esc(title)}</span></span>
           <svg class="cp-art" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${art}</svg>
           <span class="cp-author">${esc(author)}</span>
-        </div>${img}</div>`;
+        </div>${img}${ribbon && isNew(b) ? `<span class="ribbon" title="新上架">新</span>` : ""}</div>`;
   }
 
   // 借出天數：借出當天算 0 天
@@ -534,27 +546,29 @@
       return;
     }
     const latest = state.books.slice(0, 12);
+    const day = state.books.map(shelvedOn).sort().pop();
+    const added = state.books.filter((b) => shelvedOn(b) === day).length;
     const popular = state.books
       .filter((b) => b.borrow_count > 0)
       .sort((a, b) => b.borrow_count - a.borrow_count)
       .slice(0, 10);
     box.innerHTML =
-      rowHTML("最新上架", "剛加入書庫的書", latest, false) +
+      rowHTML("最新上架", day ? `最近一次上架：${day}，共 ${added} 本` : "剛加入書庫的書", latest, false, true) +
       (popular.length >= 3 ? rowHTML("熱門借閱", "大家最常借的書", popular, true) : "");
   }
 
-  function rowHTML(title, sub, books, ranked) {
+  function rowHTML(title, sub, books, ranked, dated) {
     return `<section class="row-section">
         <div class="section-head"><div><h2>${title}</h2><p class="muted small">${sub}</p></div></div>
-        <div class="h-scroll">${books.map((b, i) => miniCardHTML(b, ranked ? i + 1 : 0)).join("")}</div>
+        <div class="h-scroll">${books.map((b, i) => miniCardHTML(b, ranked ? i + 1 : 0, dated)).join("")}</div>
       </section>`;
   }
 
-  function miniCardHTML(b, rank) {
+  function miniCardHTML(b, rank, dated) {
     const st = statusOf(b);
-    const meta = rank ? `借過 ${b.borrow_count} 次` : esc(splitList(b.authors)[0] || "");
+    const meta = rank ? `借過 ${b.borrow_count} 次` : dated && shelvedOn(b) ? `${shortDate(shelvedOn(b))} 上架` : esc(splitList(b.authors)[0] || "");
     return `<a class="mini-card" href="#/book/${b.id}">
-        <div class="mini-cover">${rank ? `<span class="rank">${rank}</span>` : ""}${coverHTML(b)}</div>
+        <div class="mini-cover">${rank ? `<span class="rank">${rank}</span>` : ""}${coverHTML(b, { ribbon: true })}</div>
         <div class="mini-title">${esc(b.title)}</div>
         <div class="mini-meta">${meta}${st.cls !== "ok" ? ` <span class="badge ${st.cls}">${st.text}</span>` : ""}</div>
       </a>`;
@@ -638,18 +652,19 @@
 
   function cardHTML(b) {
     const st = statusOf(b);
-    return `<a class="card" href="#/book/${b.id}">${coverHTML(b)}<div class="card-body"><div class="card-title">${esc(b.title)}</div><div class="card-author">${esc(b.authors || "")}</div><span class="badge ${st.cls}">${st.text}</span></div></a>`;
+    return `<a class="card" href="#/book/${b.id}">${coverHTML(b, { ribbon: true })}<div class="card-body"><div class="card-title">${esc(b.title)}</div><div class="card-author">${esc(b.authors || "")}</div><span class="badge ${st.cls}">${st.text}</span></div></a>`;
   }
 
   function listRowHTML(b) {
     const st = statusOf(b);
     const meta = [b.authors, b.publisher, String(b.published || "").slice(0, 4)].filter(Boolean).join("・");
+    const day = shelvedOn(b);
     const tags = splitList(b.tags);
     return `<a class="list-row" href="#/book/${b.id}">
         <div class="thumb">${coverHTML(b)}</div>
         <div class="list-main">
-          <div class="list-title">${esc(b.title)}</div>
-          <div class="muted small">${esc(meta)}</div>
+          <div class="list-title">${esc(b.title)}${isNew(b) ? ` <span class="new-tag">新上架</span>` : ""}</div>
+          <div class="muted small">${esc(meta)}${day ? `<span class="list-date">${day} 上架</span>` : ""}</div>
           ${tags.length ? `<div class="list-tags">${tags.map((t) => `<span>#${esc(t)}</span>`).join("")}</div>` : ""}
         </div>
         <span class="badge ${st.cls}">${st.text}</span>
@@ -696,7 +711,7 @@
     const st = statusOf(b);
     const rows = [
       ["出版社", b.publisher], ["出版日期", b.published], ["頁數", b.pages],
-      ["ISBN", b.isbn], ["語言", langLabel(b)],
+      ["ISBN", b.isbn], ["語言", langLabel(b)], ["上架日期", shelvedOn(b)],
     ];
     if (b.borrow_count) rows.push(["借閱次數", `${b.borrow_count} 次`]);
     if (admin) rows.push(["擺放位置", b.location], ["備註", b.notes]);
@@ -1949,7 +1964,8 @@
           "<b>篩選</b>：「全部」「可借閱」「借出中」，快速找出現在能借的書。",
           "<b>標籤</b>：點一個標籤只看這個主題的書，再點一次取消。書籍詳情頁裡的標籤也可以點。",
           "<b>排序與顯示</b>：可以依最新加入、書名、作者、最常被借排序；「書架」看封面，「清單」看得比較多。",
-          "<b>首頁推薦</b>：「最新上架」是最近加入的書，「熱門借閱」是被借最多次的書。",
+          "<b>首頁推薦</b>：「最新上架」是最近加入的書，會寫出最近一次上架的日期和本數；「熱門借閱」是被借最多次的書。",
+          "<b>新書</b>：封面右上角掛著「新」書籤的，是 " + NEW_DAYS + " 天內上架的書；詳情頁與「清單」會寫出上架日期。",
           "<b>詳情頁</b>：點任何一本書可以看出版資訊、簡介、借書卡，以及「你可能也會喜歡」的相關書籍。",
         ])}
         <h3>書的狀態</h3>
