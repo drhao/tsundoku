@@ -1,19 +1,19 @@
-/* 花間集｜溫馨的藏書房：Aqua Splash（PANTONE 14-4812，#85CED1）的牆、橡木書架、暖色燈光。
+/* 花間集｜溫馨的藏書房：蜂蜜杏色條紋壁紙、胡桃木書架、橄欖綠扶手椅、燙金布面書。
    深色模式是同一間房的夜晚。 */
 
 :root {
-  --bg: #faf6ee;
+  --bg: #fbf5ea;
   --surface: #fffdf8;
   --subtle: #f2ebde;
   --ink: #33281f;
   --ink-2: #54463a;
   --muted: #716353;
   --line: #e6dccb;
-  --accent: #85ced1;          /* Aqua Splash：牆面、按鈕、標誌、選取狀態 */
-  --accent-soft: #dff0ee;     /* 淡水色底 */
-  --on-accent: #0b3436;       /* 水色上的文字 */
-  --accent-ink: #0f4f52;      /* 淡水色底上的文字 */
-  --brand: #1a6b6f;           /* 深水色：連結、文字強調 */
+  --accent: #56693f;          /* 橄欖綠：按鈕、標誌、選取狀態 */
+  --accent-soft: #e9ead3;     /* 淡橄欖底 */
+  --on-accent: #fffaf0;       /* 橄欖綠上的文字 */
+  --accent-ink: #3d4c2a;      /* 淡橄欖底上的文字 */
+  --brand: #4d6136;           /* 深橄欖：連結、文字強調 */
   --on-ink: #fffdf8;
   --ok: #2f7a48;
   --out: #a85508;
@@ -25,18 +25,20 @@
   --stamp: #2f4f9a;
   --stamp-ret: #b2412e;
   /* 層板：上緣、正面、底邊、影子 */
-  --shelf-top: #dcb586;
-  --shelf: #c4935f;
-  --shelf-edge: #9d7044;
-  --shelf-shade: #e3d8c5;
+  --shelf-top: #c8945f;
+  --shelf: #a86f40;
+  --shelf-edge: #7c4e2a;
+  --shelf-shade: #e4d6c0;
   /* 首頁藏書房 */
-  --wall: #85ced1; --wall-ink: #0b3436; --skirt: #a5dcdd; --floor: #b98653; --floor-line: #a27241;
-  --r-frame: #fffaf0; --r-drape: #f7ead4; --r-paper: #fff8ea;
-  --r-sky1: #d9f0f3; --r-sky2: #fff1d2; --r-sun: #ffd98a; --r-hill1: #a9cfae; --r-hill2: #7fb08d;
-  --r-wood: #b27c4a; --r-wood-l: #cd9c68; --r-wood-d: #7c5230; --r-back: #8c5e38;
-  --r-cream: #f8ead0; --r-teal: #2f8288; --r-deep: #1c555b; --r-aqua: #a6dcdc; --r-rose: #d9857c; --r-blush: #f2bdb2; --r-ochre: #dfa650;
-  --r-gilt: rgba(255, 236, 190, .6); --r-leaf: #4c8560; --r-brass: #c08f3f; --r-shade: #fff0c9; --r-glow: #fff0bf;
-  --r-chair: #cf7a70; --r-chair-l: #df958b; --r-chair-d: #b0625a; --r-cat: #fff6e6; --r-rug: #d99c8f;
+  --wall: #f0cb9e; --wall-ink: #3f2817; --skirt: #fbeed9; --floor: #8f5a34; --floor-line: #794826;
+  --r-frame: #fffaf0; --r-drape: #fdf1dd; --r-paper: #fff8ea;
+  --r-sky1: #f9dcb4; --r-sky2: #fff3d6; --r-sun: #f6b45e; --r-hill1: #b9bd85; --r-hill2: #8b9a5f;
+  --r-wood: #8a5532; --r-wood-l: #a86f43; --r-wood-d: #5f3820; --r-back: #5d3820;
+  --r-cream: #f6e6c8; --r-teal: #5c7048; --r-deep: #7a3434; --r-aqua: #c9a27c; --r-rose: #c4644f; --r-blush: #f0b49c; --r-ochre: #dd9f42;
+  --r-gilt: rgba(255, 236, 190, .6); --r-leaf: #66783f; --r-brass: #b98534; --r-shade: #fff3d0; --r-glow: #fff4cf;
+  --r-chair: #6c7d4c; --r-chair-l: #84955f; --r-chair-d: #536339; --r-cat: #fff8ea; --r-rug: #b3563f;
+  --stripe: rgba(255, 246, 228, .2);
+  --gilt: #f0d59b;              /* 書封燙金 */
   --radius: 12px;
   --shadow-sm: 0 1px 2px rgba(74, 48, 22, .1);
   --shadow: 0 1px 2px rgba(74, 48, 22, .08), 0 6px 16px rgba(74, 48, 22, .12);
@@ -54,11 +56,11 @@
     --ink-2: #dacdba;
     --muted: #b0a18d;
     --line: #42382f;
-    --accent: #85ced1;
-    --accent-soft: #23403f;
-    --on-accent: #082a2c;
-    --accent-ink: #c5e9e8;
-    --brand: #85ced1;
+    --accent: #a9bd84;
+    --accent-soft: #363a26;
+    --on-accent: #1f2614;
+    --accent-ink: #dbe5bf;
+    --brand: #b9cb95;
     --on-ink: #1c1815;
     --ok: #7fce95;
     --out: #f0b25a;
@@ -70,13 +72,14 @@
     --stamp: #9db9ff;
     --stamp-ret: #f2907c;
     --shelf-top: #94683f; --shelf: #744e2d; --shelf-edge: #53361e; --shelf-shade: #14110e;
-    --wall: #204a4e; --wall-ink: #e9f3ee; --skirt: #2a5b5f; --floor: #4d3421; --floor-line: #3d2818;
+    --wall: #5d3d2b; --wall-ink: #f9ead3; --skirt: #75503a; --floor: #3a2417; --floor-line: #2c1a10;
+    --stripe: rgba(255, 220, 170, .05); --gilt: #dfc084;
     --r-frame: #cfc3ab; --r-drape: #a8937a; --r-paper: #d9ccb2;
     --r-sky1: #14233f; --r-sky2: #34486b; --r-sun: #fbeec2; --r-hill1: #22394a; --r-hill2: #182b38;
-    --r-wood: #7d5431; --r-wood-l: #976a42; --r-wood-d: #4b301b; --r-back: #4a301d;
-    --r-cream: #d8c6a5; --r-teal: #2a7379; --r-deep: #143f44; --r-aqua: #74b4b6; --r-rose: #b86a62; --r-blush: #cf978c; --r-ochre: #c48e40;
-    --r-leaf: #3f7253; --r-brass: #b98a3f; --r-shade: #ffe3a0; --r-glow: #ffd27a;
-    --r-chair: #a65c54; --r-chair-l: #b9716a; --r-chair-d: #84463f; --r-cat: #eadbc2; --r-rug: #8c5a51;
+    --r-wood: #744729; --r-wood-l: #8e5d39; --r-wood-d: #3a2112; --r-back: #3a2213;
+    --r-cream: #dcc7a1; --r-teal: #566843; --r-deep: #6b2f2f; --r-aqua: #a8845f; --r-rose: #ad5744; --r-blush: #d0957f; --r-ochre: #c48a38;
+    --r-leaf: #5d6f3b; --r-brass: #b98a3f; --r-shade: #ffe3a0; --r-glow: #ffd27a;
+    --r-chair: #5c6c40; --r-chair-l: #73834f; --r-chair-d: #43522c; --r-cat: #eadbc2; --r-rug: #8a4232;
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
     --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 6px 16px rgba(0, 0, 0, .3);
     color-scheme: dark;
@@ -114,7 +117,7 @@ button:hover { border-color: var(--ink-2); }
 button:active { transform: scale(.98); }
 button:disabled { opacity: .5; cursor: progress; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
-button.primary:hover { background: color-mix(in srgb, var(--accent) 86%, var(--on-accent)); border-color: color-mix(in srgb, var(--accent) 86%, var(--on-accent)); }
+button.primary:hover { background: color-mix(in srgb, var(--accent) 86%, #000); border-color: color-mix(in srgb, var(--accent) 86%, #000); }
 button.danger { color: var(--warn); }
 button.danger:hover { border-color: var(--warn); }
 button.link {
@@ -160,7 +163,7 @@ label.check input { width: auto; accent-color: var(--brand); }
 .nav a:hover { color: var(--ink); background: var(--subtle); }
 .nav a.active { color: var(--accent-ink); background: var(--accent-soft); }
 .nav a.nav-cta { background: var(--accent); color: var(--on-accent); font-weight: 600; margin-left: 6px; }
-.nav a.nav-cta:hover { background: color-mix(in srgb, var(--accent) 86%, var(--on-accent)); }
+.nav a.nav-cta:hover { background: color-mix(in srgb, var(--accent) 86%, #000); }
 .user-chip {
   display: flex; align-items: center; gap: 8px; border: 0; background: transparent; padding: 3px 10px 3px 3px;
   color: var(--muted); margin-left: 6px; border-radius: 999px;
@@ -181,7 +184,7 @@ label.check input { width: auto; accent-color: var(--brand); }
 .empty a { color: var(--brand); }
 
 /* ───────── 首頁 ───────── */
-/* 滿版的水色牆＋木地板；插畫高 --rh，其中最下面 1/12 是地板 */
+/* 滿版的條紋壁紙＋踢腳板＋木地板；插畫高 --rh，其中最下面 1/12 是地板 */
 .hero {
   --rh: clamp(270px, 37vw, 450px); --fh: calc(var(--rh) / 12);
   position: relative; margin: -8px calc(50% - 50vw) 44px; overflow: hidden;
@@ -191,6 +194,7 @@ label.check input { width: auto; accent-color: var(--brand); }
     linear-gradient(var(--floor-line), var(--floor-line)) 0 100% / 100% calc(var(--fh) * .3) no-repeat,
     linear-gradient(var(--floor), var(--floor)) 0 100% / 100% var(--fh) no-repeat,
     linear-gradient(var(--skirt), var(--skirt)) 0 calc(100% - var(--fh)) / 100% 12px no-repeat,
+    repeating-linear-gradient(90deg, var(--stripe) 0 22px, transparent 22px 44px),
     var(--wall);
 }
 .hero-text { position: relative; z-index: 1; flex: 0 1 46%; min-width: 0; }
@@ -236,12 +240,11 @@ label.hero-search { position: relative; display: block; max-width: 560px; }
 .mini-cover { position: relative; }
 .mini-title { font-weight: 600; font-size: .88rem; line-height: 1.35; margin-top: 22px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mini-meta { font-size: .78rem; color: var(--muted); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-/* 名次放右下角，取代書封上的網站標誌，才不會蓋到書名 */
-.mini-cover:has(.rank) .cp-mark { visibility: hidden; }
+/* 名次：釘在層板上的黃銅牌 */
 .rank {
-  position: absolute; right: 6px; bottom: 6px; z-index: 3; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 6px;
-  background: var(--shelf-edge); color: #fff8ea; font-size: .8rem; font-weight: 700; display: grid; place-items: center;
-  font-variant-numeric: tabular-nums;
+  position: absolute; left: 50%; bottom: -17px; z-index: 3; transform: translateX(-50%); min-width: 34px; height: 18px; padding: 0 8px; border-radius: 3px;
+  background: linear-gradient(#f3d797, #cf9f4c); color: #4a2d12; box-shadow: 0 1px 2px rgba(0, 0, 0, .35), inset 0 0 0 1px rgba(255, 246, 214, .6);
+  font-size: .78rem; font-weight: 700; line-height: 1; display: grid; place-items: center; font-variant-numeric: tabular-nums;
 }
 
 .all-books { padding-top: 8px; }
@@ -282,7 +285,7 @@ label.hero-search { position: relative; display: block; max-width: 560px; }
 
 .cover {
   position: relative; width: 100%; aspect-ratio: 2 / 3; border-radius: 2px 5px 5px 2px; overflow: hidden; container-type: inline-size;
-  background: hsl(var(--h, 182) 42% calc(84% - var(--t, 1) * 6%)); box-shadow: 2px 1px 4px rgba(74, 48, 22, .22), 5px 3px 12px rgba(74, 48, 22, .12);
+  background: var(--cloth, #7a3434); box-shadow: 2px 1px 4px rgba(74, 48, 22, .22), 5px 3px 12px rgba(74, 48, 22, .12);
   transition: transform .2s ease, box-shadow .2s ease;
 }
 /* 書脊旁的壓痕 */
@@ -293,44 +296,49 @@ label.hero-search { position: relative; display: block; max-width: 560px; }
 .skeleton .cover::after { display: none; }
 .cover img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; }
 
-/* ── 沒有封面圖片時的統一書封（現代風）──
-   水色系純色底（Aqua Splash 附近的色相、4 階明暗）＋一個大幾何圖形（圓、拱形、四分之一圓三選一）＋粗體書名＋作者＋網站標誌 */
+/* ── 沒有封面圖片時的統一書封：燙金布面精裝書 ──
+   布色 8 種；版型 3 種：0 雙框燙金、1 米色紙標籤、2 拱形框 */
+.cover[data-cloth="0"] { --cloth: #7b3230; }  /* 酒紅 */
+.cover[data-cloth="1"] { --cloth: #4f6140; }  /* 橄欖 */
+.cover[data-cloth="2"] { --cloth: #a65334; }  /* 陶土 */
+.cover[data-cloth="3"] { --cloth: #39495a; }  /* 墨藍 */
+.cover[data-cloth="4"] { --cloth: #936022; }  /* 赭黃 */
+.cover[data-cloth="5"] { --cloth: #5e3d2a; }  /* 胡桃 */
+.cover[data-cloth="6"] { --cloth: #69405a; }  /* 梅紫 */
+.cover[data-cloth="7"] { --cloth: #35594f; }  /* 松綠 */
 .cover-ph {
-  --bg: hsl(var(--h, 182) 42% calc(84% - var(--t, 1) * 6%));
-  --shape: hsl(var(--h, 182) 40% calc(76% - var(--t, 1) * 6%));
-  --ink: hsl(var(--h, 182) 55% 13%);
-  position: absolute; inset: 0; z-index: 0; overflow: hidden;
-  display: flex; flex-direction: column; justify-content: space-between; gap: 6cqw;
-  padding: 11cqw 10cqw 9cqw;
-  background: var(--bg); color: var(--ink);
+  position: absolute; inset: 0; z-index: 0; overflow: hidden; color: var(--gilt); text-align: center;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 4cqw;
+  padding: 17cqw 13cqw 12cqw 19cqw;
+  /* 布紋：細的經緯線 */
+  background:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .055) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, .07) 0 1px, transparent 1px 3px),
+    var(--cloth, #7a3434);
 }
-.cover-ph::after { content: ""; position: absolute; z-index: -1; background: var(--shape); }
-.cover-ph[data-shape="0"]::after { width: 120cqw; aspect-ratio: 1; border-radius: 50%; right: -52cqw; bottom: -34cqw; }
-.cover-ph[data-shape="1"]::after { left: 10cqw; right: 10cqw; bottom: 0; height: 56cqw; border-radius: 40cqw 40cqw 0 0; }
-.cover-ph[data-shape="2"]::after { left: 0; bottom: 0; width: 78cqw; height: 78cqw; border-top-right-radius: 100%; }
-.cp-title {
-  font-family: var(--display); font-weight: 700; font-size: 13cqw; line-height: 1.18; letter-spacing: -.01em; word-break: break-word;
-  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
-}
-.cp-title::after { content: ""; display: block; width: 14cqw; height: 1.6cqw; margin-top: 5cqw; background: currentColor; border-radius: 1cqw; }
-.cp-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 4cqw; }
-.cp-author { font-size: 7.5cqw; font-weight: 600; line-height: 1.3; opacity: .78; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cp-mark {
-  flex: none; display: grid; place-items: center; width: 12cqw; height: 12cqw; border-radius: 3cqw;
-  background: var(--ink); color: var(--bg); font-style: normal; font-weight: 700; font-size: 7.5cqw;
-}
-/* 很小的縮圖：只留書名與圖形 */
+.cover-ph::before, .cover-ph::after { content: ""; position: absolute; border: max(1px, .9cqw) solid currentColor; border-radius: 1.5cqw; pointer-events: none; }
+.cover-ph::before { inset: 6cqw 6cqw 6cqw 12cqw; opacity: .9; }
+.cover-ph::after { inset: 8.6cqw 8.6cqw 8.6cqw 14.6cqw; border-width: max(.5px, .4cqw); opacity: .6; }
+.cp-title { width: 100%; font-family: var(--display); font-weight: 700; font-size: 11.5cqw; line-height: 1.22; word-break: break-word; text-wrap: balance; }
+.cp-title > span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+.cp-art { flex: 0 1 38cqw; width: 38cqw; min-height: 0; }
+.cp-author { max-width: 100%; min-height: 1.3em; font-size: 7.5cqw; line-height: 1.3; opacity: .9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 1 米色紙標籤 */
+.cover-ph[data-style="1"] .cp-title { padding: 5cqw 4cqw; background: #f8ecd2; color: #40291a; border-radius: 1cqw; box-shadow: inset 0 0 0 max(1px, .8cqw) #f8ecd2, inset 0 0 0 max(1.5px, 1.4cqw) #b98f55; }
+.cover-ph[data-style="1"]::after { display: none; }
+/* 2 拱形框：圖案在上、書名在下 */
+.cover-ph[data-style="2"] { padding-top: 22cqw; }
+.cover-ph[data-style="2"]::before { border-radius: 41cqw 41cqw 1.5cqw 1.5cqw; }
+.cover-ph[data-style="2"]::after { border-radius: 39cqw 39cqw 1cqw 1cqw; }
+.cover-ph[data-style="2"] .cp-art { order: -1; }
+/* 很小的縮圖：書名反正看不清楚，只留燙金圖案 */
 @container (max-width: 64px) {
-  .cp-foot, .cp-title::after { display: none; }
-  .cover-ph { padding: 10cqw; }
+  .cp-title, .cp-author, .cover-ph::after { display: none; }
+  .cover-ph, .cover-ph[data-style] { padding: 10cqw 10cqw 10cqw 16cqw; justify-content: center; }
+  .cp-art { flex-basis: 52cqw; width: 52cqw; stroke-width: 2.6; }
 }
 @media (prefers-color-scheme: dark) {
-  .cover { background: hsl(var(--h, 182) 30% calc(19% + var(--t, 1) * 4%)); }
-  .cover-ph {
-    --bg: hsl(var(--h, 182) 30% calc(19% + var(--t, 1) * 4%));
-    --shape: hsl(var(--h, 182) 32% calc(26% + var(--t, 1) * 4%));
-    --ink: hsl(var(--h, 182) 45% 88%);
-  }
+  .cover-ph { box-shadow: inset 0 0 0 100vmax rgba(20, 12, 6, .16); }
 }
 
 /* 狀態：小圓點＋文字 */

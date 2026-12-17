@@ -57,7 +57,7 @@
   function ensureDemo() {
     if (!demoReady) {
       demoReady = (async () => {
-        await loadScript("demo.js?v=25");
+        await loadScript("demo.js?v=26");
         const code = await (await fetch("apps-script/Code.gs", { cache: "no-cache" })).text();
         window.TsundokuDemo.boot(code);
       })();
@@ -188,25 +188,31 @@
     return h;
   }
 
-  // 沒有封面圖片時的統一書封：水色系純色底＋幾何圖形＋粗體書名＋作者＋網站標誌，色調與圖形依書名決定
+  // 沒有封面圖片時的統一書封：燙金布面精裝書。布色（8 種）、版型（3 種）、燙金圖案（4 種）都由書名決定
+  const COVER_ART = [
+    // 五瓣花
+    '<g><path d="M24 22C17 17 17 7 24 4c7 3 7 13 0 18z"/><path d="M24 22C17 17 17 7 24 4c7 3 7 13 0 18z" transform="rotate(72 24 24)"/><path d="M24 22C17 17 17 7 24 4c7 3 7 13 0 18z" transform="rotate(144 24 24)"/><path d="M24 22C17 17 17 7 24 4c7 3 7 13 0 18z" transform="rotate(216 24 24)"/><path d="M24 22C17 17 17 7 24 4c7 3 7 13 0 18z" transform="rotate(288 24 24)"/></g><circle cx="24" cy="24" r="2.6" fill="currentColor"/>',
+    // 一枝葉
+    '<path d="M24 45V8M24 14c-1-6 0-9 0-12 2 3 2 8 0 12M24 22c-9 0-12-5-13-10 7 0 12 4 13 10zM24 22c9 0 12-5 13-10-7 0-12 4-13 10zM24 34c-10 0-14-5-15-11 8 0 14 4 15 11zM24 34c10 0 14-5 15-11-8 0-14 4-15 11z"/>',
+    // 翻開的書和一朵小花
+    '<path d="M24 40c-5-4-12-5-20-4V18c8-1 15 0 20 4 5-4 12-5 20-4v18c-8-1-15 0-20 4zM24 22v18M9 24c4 0 7 1 10 2M9 29c4 0 7 1 10 2M39 24c-4 0-7 1-10 2M39 29c-4 0-7 1-10 2"/><path d="M24 16v-4"/><circle cx="24" cy="8" r="3.6"/>',
+    // 鬱金香
+    '<path d="M24 45V24M24 24c-8 0-11-7-9-18 4 2 6 4 9 8 3-4 5-6 9-8 2 11-1 18-9 18zM24 42c-2-8-7-11-13-11 1 7 6 11 13 11zM24 42c2-8 7-11 13-11-1 7-6 11-13 11z"/>',
+  ];
   function coverHTML(b) {
     const title = b.title || "（未命名）";
     const author = String(b.authors || "").split(/[、,，]/)[0].trim();
     const img = b.cover
       ? `<img src="${esc(b.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" onload="if(this.naturalWidth<20)this.remove()">`
       : "";
-    // 水色系（Aqua Splash 附近）：色相 168–207，明暗分 4 階，靠書名決定
-    const h = 168 + (hue(title) % 40);
-    const tone = hue("~" + title) % 4;
-    const shape = hue("#" + title) % 3;
-    const mark = esc([...(CFG.libraryName || "書")][0]);
-    return `<div class="cover" style="--h:${h};--t:${tone}">
-        <div class="cover-ph" data-shape="${shape}" aria-hidden="true">
-          <span class="cp-title">${esc(title)}</span>
-          <span class="cp-foot"><span class="cp-author">${esc(author)}</span><i class="cp-mark">${mark}</i></span>
+    const art = COVER_ART[hue("~" + title) % COVER_ART.length];
+    return `<div class="cover" data-cloth="${hue(title) % 8}">
+        <div class="cover-ph" data-style="${hue("#" + title) % 3}" aria-hidden="true">
+          <span class="cp-title"><span>${esc(title)}</span></span>
+          <svg class="cp-art" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${art}</svg>
+          <span class="cp-author">${esc(author)}</span>
         </div>${img}</div>`;
   }
-
 
   // 借出天數：借出當天算 0 天
   function daysSince(date) {
@@ -2026,7 +2032,7 @@
           "<b>其他輸入方式</b>：拍一張條碼照片、手動輸入 ISBN、批次貼上多個 ISBN，或「手動新增」沒有條碼的書。",
           "<b>書目來源</b>：Google Books 與 Open Library。中文書優先採用中文資料；查不到中文的作者、出版社會留白，不會填拼音，可以之後再補。簡體字的簡介會自動轉成繁體。",
           "<b>簡介</b>：不少台灣出版的書在這兩個資料庫裡沒有簡介，會是空白，可以自己補上。",
-          "<b>封面</b>：只有這兩個來源有的封面才會自動帶入，台灣出版的書常常沒有，會顯示成色塊。要加封面可以在編輯時填封面圖片網址。",
+          "<b>封面</b>：只有這兩個來源有的封面才會自動帶入，台灣出版的書常常沒有，會顯示成統一設計的布面書封。要加封面可以在編輯時填封面圖片網址。",
           "<b>查不到書目</b>：按「手動填寫」，ISBN 已經幫你帶好。",
         ])}
         <h3>編輯與刪除</h3>
@@ -2063,7 +2069,7 @@
           ["過一陣子又變成沒登入", "為了安全，登入狀態大約一小時會過期。網站通常會自動幫你重新登入，沒有的話再按一次「登入」即可。"],
           ["借書卡上那個名字是誰？", "借書卡上顯示的都是化名或借閱人自訂的名字。真實姓名只有管理員看得到。"],
         ] : []),
-        ["書的封面怎麼是一塊顏色？", "沒有封面圖片的書會用書名做成色塊封面。台灣出版的書常查不到封面圖片。"],
+        ["為什麼有些書的封面是素色布面？", "沒有封面圖片的書，網站會用書名做成燙金布面書封。台灣出版的書常查不到封面圖片。"],
         ["書名、作者不太對", "書目是從公開書目資料庫自動抓的，偶爾會有缺漏或錯誤，請告訴管理員修正。"],
         ...(admin ? [
           ["手機打不開相機", "網址必須是 https:// 開頭。之前拒絕過相機權限的話，請到瀏覽器的網站設定重新允許；或改用「拍一張條碼照片」。"],
